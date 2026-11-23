@@ -79,6 +79,8 @@ def main():
     tag = "multiscale" if args.multiscale else "flow"
     if args.context_init:
         tag = "context"
+    if args.base != 32:
+        tag += f"_w{args.base}"
     for folder in ("_runs", "experiments", "checkpoints", "figures"):
         Path(folder).mkdir(exist_ok=True)
     torch.manual_seed(args.seed)

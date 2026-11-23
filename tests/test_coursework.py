@@ -44,6 +44,9 @@ class Models(unittest.TestCase):
         guided = layout_velocity(field, labels, 2, 0.5, weak, 0.25)
         expected = z + 1.5 * labels[:, None, None, None] - 0.5
         torch.testing.assert_close(guided(z, t), expected)
+        windowed = layout_velocity(field, labels, 2, 0.5, weak, 0.25, (0.2, 0.8))
+        offsets = torch.tensor([0.5, 0.])[:, None, None, None]
+        torch.testing.assert_close(windowed(z, torch.tensor([0.2, 0.5])), expected - offsets)
 
     def test_detail_identity_at_initialisation(self):
         image = torch.rand(2, 3, 112, 112)

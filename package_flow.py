@@ -13,6 +13,7 @@ def main():
     p.add_argument("--detail", type=Path)
     p.add_argument("--guidance", type=float)
     p.add_argument("--early-strength", type=float)
+    p.add_argument("--early-window", type=float, nargs=2, metavar=("LOW", "HIGH"))
     p.add_argument("--churn", type=float)
     p.add_argument("--steps", type=int)
     args = p.parse_args()
@@ -22,7 +23,7 @@ def main():
         if path is not None:
             ck[name] = torch.load(path, weights_only=True, map_location="cpu")
     for option, key in (("guidance", "guidance"), ("early_strength", "early_strength"),
-                        ("churn", "churn"), ("steps", "sampling_steps")):
+                        ("early_window", "early_window"), ("churn", "churn"), ("steps", "sampling_steps")):
         value = getattr(args, option)
         if value is not None:
             ck[key] = value

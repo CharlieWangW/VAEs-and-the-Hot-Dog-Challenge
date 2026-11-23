@@ -88,6 +88,8 @@ def main():
     torch.backends.cudnn.allow_tf32 = True
     ck = torch.load(args.init, weights_only=True, map_location="cpu")
     tag = "pose_layout" if args.pose else "layout"
+    if ck["base"] != 32:
+        tag += f"_w{ck['base']}"
     data = pose_latents() if args.pose else cache_latents()
     mean, std = ck["mean"].cuda(), ck["std"].cuda()
     train, test = [(data[k].cuda().float() - mean) / std for k in ("train", "test")]

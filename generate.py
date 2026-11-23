@@ -36,13 +36,17 @@ def guided_velocity(strong, weak, strength):
     return velocity
 
 
-def layout_velocity(model, labels, classes, strength, weak=None, early_strength=0.):
+def layout_velocity(model, labels, classes, strength, weak=None, early_strength=0., early_window=None):
     conditions = torch.cat((labels, torch.full_like(labels, classes)))
     def velocity(z, t):
         cond, uncond = model(torch.cat((z, z)), torch.cat((t, t)), conditions).chunk(2)
         prediction = cond + strength * (cond - uncond)
-        if weak is not None:
-            prediction = prediction + early_strength * (uncond - weak(z, t))
+        if weak is not None and early_strength:
+            residual = early_strength * (uncond - weak(z, t))
+            if early_window is not None:
+                active = (t > early_window[0]) & (t < early_window[1])
+                residual = residual * active[:, None, None, None]
+            prediction = prediction + residual
         return prediction
     return velocity
 
@@ -80,6 +84,7 @@ def main():
     parser.add_argument("--solver", choices=["heun", "euler"], default="heun")
     parser.add_argument("--weak", type=Path)
     parser.add_argument("--early-strength", type=float, help="Additional early-model guidance for a layout model")
+    parser.add_argument("--early-window", type=float, nargs=2, metavar=("LOW", "HIGH"))
     parser.add_argument("--detail", type=Path, help="Override the RGB detail network weights")
     parser.add_argument("--guidance", type=float, help="Override the checkpoint guidance strength")
     parser.add_argument("--churn", type=float, help="Extra noise-level steps in the middle of the trajectory")
@@ -112,6 +117,9 @@ def main():
             if probabilities is None:
                 model = guided_velocity(model, weak, strength)
         early_strength = ck.get("early_strength", 0.5) if args.early_strength is None else args.early_strength
+        early_window = ck.get("early_window") if args.early_window is None else args.early_window
+        if early_window is not None and not 0 <= early_window[0] < early_window[1] <= 1:
+            parser.error("The early guidance window must satisfy 0 <= LOW < HIGH <= 1")
         if probabilities is not None:
             probabilities = probabilities.to(device)
         pose_counts = ck.get("pose_counts")
@@ -137,7 +145,7 @@ def main():
             velocity = model
             if probabilities is not None:
                 labels = torch.multinomial(probabilities, count, replacement=True)
-                velocity = layout_velocity(model, labels, len(probabilities), strength, weak, early_strength)
+                velocity = layout_velocity(model, labels, len(probabilities), strength, weak, early_strength, early_window)
             z = integrate(velocity, noise, steps, args.solver, churn)
             images = decoder(z * std + mean).clamp(0, 1)
             if images.shape[-1] != 112:

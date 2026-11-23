@@ -46,8 +46,13 @@ def main():
     p.add_argument("--steps", type=int, default=5000)
     p.add_argument("--generated", type=Path, help="Independent generated training images for unpaired refinement")
     p.add_argument("--init", type=Path)
+    p.add_argument("--run-name", help="Distinct filename prefix for this training run")
     args = p.parse_args()
     tag = "transfer" if args.generated else "detail"
+    if args.run_name:
+        if not args.run_name.replace("_", "").isalnum():
+            p.error("Use letters, digits and underscores for the run name")
+        tag = args.run_name
     torch.manual_seed(813)
     torch.backends.cudnn.allow_tf32 = True
     data = cache_latents()
