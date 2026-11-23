@@ -1,35 +1,39 @@
-"""Make the course utilities (`icl_dl_cw2_utils`) importable.
-
-The utils repo is a namespace package with no setup.py, so it can't be pip-installed
-normally. This helper imports it if already on the path, otherwise downloads a snapshot
-and adds it to sys.path. Provides the dataset and the public classifier.
-"""
-import io
+"""Load the pinned course utility package on Windows or Linux."""
+import importlib.util
 import os
+from pathlib import Path
 import sys
-import tarfile
+import tempfile
 import urllib.request
+import zipfile
 
-_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_deps")
-_URL = "https://codeload.github.com/bkainz/icl_dl_cw2_utils/tar.gz/HEAD"
+ROOT = Path(__file__).resolve().parent
+REVISION = "7ad6d5b023b950b4e22156d31d12f15302ddb23c"
 
 
 def ensure_utils():
-    try:
-        import icl_dl_cw2_utils  # noqa: F401
+    if importlib.util.find_spec("icl_dl_cw2_utils") is not None:
         return
-    except Exception:
-        pass
-    os.makedirs(_CACHE, exist_ok=True)
-    data = urllib.request.urlopen(_URL, timeout=60).read()
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
-        tf.extractall(_CACHE)
-    for n in os.listdir(_CACHE):
-        if n.startswith("icl_dl_cw2_utils") and n != "icl_dl_cw2_utils":
-            link = os.path.join(_CACHE, "icl_dl_cw2_utils")
-            if not os.path.exists(link):
-                os.symlink(os.path.join(_CACHE, n), link)
-    sys.path.insert(0, _CACHE)
+    cache = ROOT / "_deps"
+    cache.mkdir(exist_ok=True)
+    package = cache / "icl_dl_cw2_utils"
+    if not package.is_dir():
+        with tempfile.TemporaryDirectory(dir=cache) as folder:
+            archive = cache / "course.zip"
+            if not archive.exists():
+                archive = Path(folder) / "course.zip"
+                urllib.request.urlretrieve(
+                    f"https://codeload.github.com/bkainz/icl_dl_cw2_utils/zip/{REVISION}", archive
+                )
+            with zipfile.ZipFile(archive) as source:
+                source.extractall(folder)
+            extracted = Path(folder) / f"icl_dl_cw2_utils-{REVISION}"
+            try:
+                os.rename(extracted, package)
+            except OSError:
+                if not package.is_dir():
+                    raise
+    sys.path.insert(0, str(cache))
 
 
 def get_dataset(data_root, transform, split="train"):
