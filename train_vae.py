@@ -64,6 +64,21 @@ def figures(stage, model, test, labels, history, seed):
         plt.close(fig)
 
 
+def compose_report_figures(stage):
+    # The marking preview limits the number of distinct embedded image files.
+    prefix = f"figures/{stage}_"
+    fig, axes = plt.subplots(2, 2, figsize=(9, 6), constrained_layout=True,
+                             gridspec_kw={"width_ratios": [1, 1.45]})
+    panels = [("prior", "Prior samples"), ("recon", "Inputs (top) and reconstructions"),
+              ("hist", "Raw training pixel intensities"), ("interp", "Posterior-mean interpolation")]
+    for ax, (key, title) in zip(axes.flat, panels):
+        ax.imshow(plt.imread(prefix + key + ".png"), interpolation="nearest")
+        ax.set_title(title, fontsize=11)
+        ax.axis("off")
+    fig.savefig(prefix + "overview.png", dpi=150)
+    plt.close(fig)
+
+
 def epoch_pass(model, data, batch_size, beta, optimizer=None):
     training = optimizer is not None
     model.train(training)
@@ -133,6 +148,7 @@ def main():
                    zero_or_one_fraction=pixels.eq(0).logical_or(pixels.eq(1)).float().mean().item())
     Path(f"experiments/{stage}.json").write_text(json.dumps(metrics, indent=2))
     figures(stage, model.eval(), test, labels, history, args.seed)
+    compose_report_figures(stage)
 
 
 if __name__ == "__main__":

@@ -9,13 +9,13 @@ Two stride-2 convolutions (32 and 64 channels) reduce a 28×28 input to 7×7 fea
 
 Timings cover epoch loops on a local NVIDIA RTX 4060. On the first 1,024 training images, 81.60% of MNIST intensities and 0.20% of resized RGB hot-dog intensities were exactly black or white. MNIST is thresholded at 128/255 and uses a Bernoulli likelihood with logits. RGB uses a Gaussian with fixed standard deviation 0.2 and a tanh mean in [−1,1]. Both losses sum over pixels and average over examples. Gaussian NLL omits its additive constant.
 
-| Evidence | MNIST | Hot dogs |
-|---|---|---|
-| Raw intensities | ![](figures/mnist_hist.png) | ![](figures/hotdog_hist.png) |
-| Training and held-out objectives | ![](figures/mnist_curves.png) | ![](figures/hotdog_curves.png) |
-| Input above posterior-mean reconstruction | ![](figures/mnist_recon.png) | ![](figures/hotdog_recon.png) |
-| Standard normal prior | ![](figures/mnist_prior.png) | ![](figures/hotdog_prior.png) |
-| Linear interpolation between posterior means | ![](figures/mnist_interp.png) | ![](figures/hotdog_interp.png) |
+![MNIST samples, reconstructions, original intensities and interpolation](figures/mnist_overview.png)
+
+![Hot-dog samples, reconstructions, original intensities and interpolation](figures/hotdog_overview.png)
+
+![MNIST train and test losses](figures/mnist_curves.png)
+
+![Hot-dog train and test losses](figures/hotdog_curves.png)
 
 ![MNIST posterior means coloured by test label](figures/mnist_tsne.png)
 
