@@ -16,7 +16,18 @@
 
 Each setting generated 1,024 images per seed with zero detected near-duplicates. The selected setting improved both local metrics over the width-32 baseline on each seed. LabTS reported a scorer CUDA out-of-memory error for `ed0db0a1dd59` and recorded no score. A local re-run validated all 1,024 RGB PNGs at 112×112 and reproduced the seed-381 classifier metric.
 
-![First sixteen samples from the wider candidate](figures/wide_pose.png)
+**Refinement and sampler comparison.** With the width-48 checkpoint fixed, the decoder output is moved a fraction of the way towards the refiner's RGB prediction before clipping. The table shows averages over seeds 381 and 9023, with 1,024 samples per seed and zero detected near-duplicates for every setting.
+
+| Refiner strength | Heun steps | Churn | Classifier ↑ | Local CLIP distance ↓ |
+|---:|---:|---:|---:|---:|
+| 1.00 | 32 | 4 | 0.2466 | 132.95 |
+| 0.75 | 32 | 4 | 0.2411 | 119.57 |
+| **0.90** | **32** | **4** | **0.2457** | **126.80** |
+| 1.00 | 48 | 6 | 0.2401 | 138.69 |
+
+The default applies 90% of the predicted correction. It improves local distribution matching while retaining nearly all of the full refiner's recognition score and the same parameter count. The current setting awaits an official score.
+
+![First sixteen samples from the wider candidate with 90 percent refinement](figures/wide_pose.png)
 
 **Previous official baseline (width 32).** The following official score and selected-generator description refer to the earlier checkpoint.
 
