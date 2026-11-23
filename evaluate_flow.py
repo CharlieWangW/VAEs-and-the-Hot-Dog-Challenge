@@ -10,7 +10,7 @@ from torchvision.transforms.functional import resize
 from torchvision.utils import save_image
 
 from courseutils import get_classifier
-from generate import integrate
+from generate import guided_velocity, integrate, load_velocity
 from models import UNet
 from tiny_autoencoder import Decoder
 
@@ -22,15 +22,23 @@ def main():
     p.add_argument("--solvers", nargs="+", default=["heun"])
     p.add_argument("--steps", nargs="+", type=int, default=[24])
     p.add_argument("--n", type=int, default=1024)
+    p.add_argument("--weak", type=Path)
+    p.add_argument("--guidance", type=float, default=1.0)
     args = p.parse_args()
     detector = get_classifier("cuda")
     decoder = Decoder().cuda().eval()
     decoder.load_state_dict(torch.load("checkpoints/taesd_decoder.pt", weights_only=True))
-    out = Path("experiments/comparisons.csv")
     for path in args.checkpoints:
         ck = torch.load(path, map_location="cuda", weights_only=True)
-        net = UNet(base=ck["base"], td=ck["td"]).cuda().eval()
+        net = UNet(base=ck["base"], td=ck["td"], multiscale=ck.get("multiscale", False)).cuda().eval()
         net.load_state_dict(ck["model"])
+        tag = "multiscale" if ck.get("multiscale") else "flow"
+        out = Path("experiments/comparisons.csv" if tag == "flow" else "experiments/multiscale_comparisons.csv")
+        if args.weak:
+            weak = torch.load(args.weak, map_location="cuda", weights_only=True)
+            net = guided_velocity(net, load_velocity(weak, "cuda"), args.guidance)
+            tag += f"_guide{weak['step']}_{args.guidance:g}"
+            out = Path(f"experiments/{tag}_comparisons.csv")
         for solver in args.solvers:
             for steps in args.steps:
                 rng = torch.Generator(device="cuda").manual_seed(381)
@@ -43,7 +51,7 @@ def main():
                     x = decoder(z * ck["std"] + ck["mean"]).clamp(0, 1)
                     x = (x * 255 + 0.5).floor().div(255)
                     if offset == 0:
-                        save_image(x[:16], f"figures/flow_{ck['step']}_{solver}_{steps}.png", nrow=4)
+                        save_image(x[:16], f"figures/{tag}_{ck['step']}_{solver}_{steps}.png", nrow=4)
                     resized = resize(x, [224, 224], antialias=True)
                     probs.append(detector.predict(resized)[1][:, 55].cpu())
                     vectors.append(F.interpolate(resized, (16, 16)).flatten(1).cpu())

@@ -13,6 +13,20 @@ from tiny_autoencoder import Decoder
 ROOT = Path(__file__).resolve().parent
 
 
+def load_velocity(ck, device):
+    net = UNet(base=ck["base"], td=ck["td"], multiscale=ck.get("multiscale", False)).to(device).eval()
+    net.load_state_dict(ck["model"])
+    return net
+
+
+def guided_velocity(strong, weak, strength):
+    """Extrapolate from an earlier velocity estimate towards the better-trained model."""
+    def velocity(z, t):
+        prediction = strong(z, t)
+        return prediction + strength * (prediction - weak(z, t))
+    return velocity
+
+
 def integrate(net, z, steps, solver):
     times = torch.linspace(1., 0., steps + 1, device=z.device)
     for t, end in zip(times[:-1], times[1:]):
@@ -36,6 +50,8 @@ def main():
     parser.add_argument("--ckpt", type=Path)
     parser.add_argument("--steps", type=int, default=24)
     parser.add_argument("--solver", choices=["heun", "euler"], default="heun")
+    parser.add_argument("--weak", type=Path)
+    parser.add_argument("--guidance", type=float, default=1.0)
     args = parser.parse_args()
     if args.n < 1 or args.batch < 1 or args.steps < 1:
         parser.error("n and batch must be positive")
@@ -47,13 +63,16 @@ def main():
     name = "flow.pt" if args.model == "flow" else "hotdog_vae.pt"
     ck = torch.load(args.ckpt or ROOT / "checkpoints" / name, map_location="cpu", weights_only=True)
     if args.model == "flow":
-        model = UNet(base=ck["base"], td=ck["td"]).to(device).eval()
+        model = load_velocity(ck, device)
+        if args.weak:
+            weak = torch.load(args.weak, map_location="cpu", weights_only=True)
+            model = guided_velocity(model, load_velocity(weak, device), args.guidance)
         decoder = Decoder().to(device).eval()
         decoder.load_state_dict(torch.load(ROOT / "checkpoints/taesd_decoder.pt", weights_only=True))
         mean, std = ck["mean"].to(device), ck["std"].to(device)
     else:
         model = VAE(**ck["config"]).to(device).eval()
-    model.load_state_dict(ck["model"])
+        model.load_state_dict(ck["model"])
     for offset in range(0, args.n, args.batch):
         count = min(args.batch, args.n - offset)
         if args.model == "flow":

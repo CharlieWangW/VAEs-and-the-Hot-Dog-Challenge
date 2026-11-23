@@ -1,4 +1,4 @@
-# Generative AI Coursework: starter
+# Hot-dog generation coursework
 
 Use these two primary references for this project.
 
@@ -37,58 +37,34 @@ submitted.
 
 ---
 
-## Files here
+## Reproduce the coursework
 
-| file | for | what it does |
-|---|---|---|
-| `vae_skeleton.py` | Part 1 | scaffolding for your own VAE, with the parts you must write marked `TODO` |
-| `courseutils.py` | both | fetches the dataset and the hot-dog classifier |
-| `vae.py` | Part 2 | loads a **pretrained** autoencoder and encodes/decodes |
-| `models.py` | Part 2 | a time-conditioned UNet you can build a diffusion or flow model on |
-| `train_flow_matching.py` | Part 2 | a worked rectified-flow training loop |
-| `selfeval.py` | both | scores your own images with the provided classifier |
-| `generate.py` | both | the submission entry point — **edit this** |
-
----
-
-## Getting started
+Sampling loads the committed weights and runs offline. Use a fresh output directory. Install the extras alongside CUDA PyTorch and torchvision.
 
 ```bash
-pip install -r requirements.txt
-
-# Part 1: train your own VAE (see the spec, section 4)
-python vae_skeleton.py --epochs 60
-
-# check what you produced, before spending a submission on it
-python generate.py --out samples --n 64
-python selfeval.py --dir samples
+python -m pip install -r requirements.txt
+python generate.py --out samples --n 1024
+python -m unittest discover -s tests -v
 ```
 
-`selfeval.py` uses **the same classifier** as one half of the challenge score, so
-your own numbers should match that half closely. The other half is
-distributional and is not provided, the best proxy is whether your samples look
-as *varied* as the training data, not just as convincing.
+Part 1 submission `0a95ee8` defaults to the trained hot-dog VAE. Later commits expose this model with `--model vae`.
 
----
+```bash
+python train_vae.py --stage mnist --epochs 12
+python train_vae.py --stage hotdog --epochs 40
+python generate.py --model vae --out samples_vae --n 17
+```
 
-## Three things that will save you a day
+Run training from the repository root. The first flow run downloads the public TAESD encoder and course dataset and caches both latent splits. Training writes EMA sampling weights every 250 updates and a resumable checkpoint in `_runs/` for each architecture.
 
-**Do not train inside `generate.py`.** It is allowed, but every re-run then
-retrains from scratch. Commit your weights and sample from them; the staff
-reference generates 1024 images in about three minutes that way.
+```bash
+python train.py --steps 20000
+python train.py --steps 20000 --multiscale
+python evaluate_flow.py --checkpoints _runs/flow_20000.pt _runs/multiscale_20000.pt --steps 24
+python train.py --steps 60000 --resume _runs/flow_resume.pt
+```
 
-**Submit early, in Part 1, when nothing is at stake.** A Part 1 VAE scores
-approximately zero and that is the expected result. What it buys you is a tested
-route from your laptop to the leaderboard while there is still a month to fix
-anything broken. Every commit is scored once and cached, so re-running an
-unchanged commit is free and can never lower your score.
-
-**Look at your own samples.** Both model cards ask for a contact sheet, and both
-mark schemes reward an honest account of what is wrong with them. A card claiming
-good results next to a grid of blobs scores badly; a card that says "these are
-blobs, here is why" scores well.
-
----
+Use `generate.py --ckpt PATH` to sample a specific checkpoint. Run `python selfeval.py samples` to evaluate saved PNGs with the supplied classifier. Experiments and figures are in `experiments/` and `figures/`. LabTS provides the official scores.
 
 ## Where to run it
 

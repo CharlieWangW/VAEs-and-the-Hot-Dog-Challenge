@@ -1,8 +1,8 @@
 # The challenge base image (pytorch/pytorch:2.3.1-cuda12.1-cudnn8-runtime) already
 # provides torch + torchvision + CUDA. List only the extras your code needs.
-diffusers==0.27.2
-huggingface_hub==0.23.4
-safetensors==0.4.3
+diffusers==0.27.2; python_version < "3.13"
+huggingface_hub==0.23.4; python_version < "3.13"
+safetensors==0.4.3; python_version < "3.13"
 scipy
 einops
 matplotlib
@@ -10,3 +10,4 @@ tqdm
 requests
 pillow
 scikit-learn
+diffusers==0.32.2; python_version >= "3.13"

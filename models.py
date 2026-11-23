@@ -47,8 +47,15 @@ class Block(nn.Module):
 class UNet(nn.Module):
     """Predicts the velocity v_theta(z, t) for a [B,4,14,14] latent and scalar time t."""
 
-    def __init__(self, ch=4, base=128, td=256):
+    def __init__(self, ch=4, base=128, td=256, multiscale=False):
         super().__init__()
+        self.multiscale = multiscale
+        if multiscale:
+            width = base * 2
+            self.down = nn.Conv2d(width, width, 4, 2, 1)
+            self.attention = nn.MultiheadAttention(width, 4, batch_first=True)
+            self.norm = nn.LayerNorm(width)
+            self.position = nn.Parameter(torch.randn(1, 49, width) * 0.02)
         self.temb = nn.Sequential(SinEmb(td), nn.Linear(td, td), nn.SiLU(), nn.Linear(td, td))
         self.inp = nn.Conv2d(ch, base, 3, padding=1)
         self.d1 = Block(base, base * 2, td)
@@ -62,8 +69,15 @@ class UNet(nn.Module):
         te = self.temb(t)
         x0 = self.inp(x)
         h1 = self.d1(x0, te)
-        h2 = self.d2(h1, te)
+        h2 = self.d2(self.down(h1) if self.multiscale else h1, te)
         m = self.mid(h2, te)
+        if self.multiscale:
+            sequence = m.flatten(2).transpose(1, 2)
+            query = self.norm(sequence) + self.position
+            mixed, _ = self.attention(query, query, query, need_weights=False)
+            m = (sequence + mixed).transpose(1, 2).reshape_as(m)
         u = self.u1(torch.cat([m, h2], 1), te)
+        if self.multiscale:
+            u = nn.functional.interpolate(u, size=x0.shape[-2:], mode="nearest") + h1
         u = self.u2(torch.cat([u, x0], 1), te)
         return self.out(u)

@@ -1,0 +1,2 @@
+train_step,solver,steps,n,seed,probability,duplicates,public_metric,evaluation_seconds
+20000,heun,24,1024,381,0.05946400761604309,0.0,0.05946400761604309,23.373458000001847

@@ -30,7 +30,8 @@ def cache_latents():
     if not weights.exists():
         weights.parent.mkdir(parents=True, exist_ok=True)
         torch.hub.download_url_to_file(
-            f"https://raw.githubusercontent.com/madebyollin/taesd/{REV}/taesd_encoder.pth", str(weights))
+            f"https://raw.githubusercontent.com/madebyollin/taesd/{REV}/taesd_encoder.pth", str(weights),
+            hash_prefix="15bc6128f0ac51c673d3427216082ebfa62402ffc89763af74edfe259b32d49d")
     encoder.load_state_dict(torch.load(weights, weights_only=True))
     decoder = Decoder().eval().cuda()
     decoder.load_state_dict(torch.load(ROOT / "checkpoints/taesd_decoder.pt", weights_only=True))
@@ -68,7 +69,9 @@ def main():
     p.add_argument("--base", type=int, default=32)
     p.add_argument("--seed", type=int, default=38)
     p.add_argument("--resume", type=Path)
+    p.add_argument("--multiscale", action="store_true")
     args = p.parse_args()
+    tag = "multiscale" if args.multiscale else "flow"
     for folder in ("_runs", "experiments", "checkpoints", "figures"):
         Path(folder).mkdir(exist_ok=True)
     torch.manual_seed(args.seed)
@@ -82,7 +85,7 @@ def main():
     std = train.std((0, 2, 3), keepdim=True)
     train = (train - mean) / std
     test = (test - mean) / std
-    net = UNet(base=args.base, td=128).cuda()
+    net = UNet(base=args.base, td=128, multiscale=args.multiscale).cuda()
     ema = copy.deepcopy(net).eval().requires_grad_(False)
     opt = torch.optim.AdamW(net.parameters(), lr=0.0003)
     rng = torch.Generator(device="cuda").manual_seed(args.seed)
@@ -112,22 +115,22 @@ def main():
             elapsed = time.perf_counter() - start + previous
             rows.append(dict(step=step, minibatch_mse=loss.item(), heldout_mse=val, seconds=elapsed))
             print(rows[-1], flush=True)
-            with open("experiments/flow.csv", "w", newline="") as f:
+            with open(f"experiments/{tag}.csv", "w", newline="") as f:
                 writer = csv.DictWriter(f, fieldnames=rows[0])
                 writer.writeheader()
                 writer.writerows(rows)
-            ck = dict(base=args.base, td=128, step=step, mean=mean.cpu(), std=std.cpu(),
+            ck = dict(multiscale=args.multiscale, base=args.base, td=128, step=step, mean=mean.cpu(), std=std.cpu(),
                       model={k:v.cpu().half() for k,v in ema.state_dict().items()})
-            torch.save(ck, f"_runs/flow_{step}.pt")
+            torch.save(ck, f"_runs/{tag}_{step}.pt")
             state = dict(net=net.state_dict(), ema=ema.state_dict(), opt=opt.state_dict(),
                          rng=rng.get_state(), step=step, seconds=elapsed, rows=rows,
                          settings=[args.seed, args.base, args.batch])
-            torch.save(state, "_runs/resume.tmp")
-            Path("_runs/resume.tmp").replace("_runs/resume.pt")
+            torch.save(state, f"_runs/{tag}_resume.tmp")
+            Path(f"_runs/{tag}_resume.tmp").replace(f"_runs/{tag}_resume.pt")
     info = dict(steps=args.steps, seed=args.seed, batch=args.batch, base=args.base,
                 gpu=torch.cuda.get_device_name(), seconds=elapsed, preparation_seconds=start-begin,
                 peak_mib=torch.cuda.max_memory_allocated()/2**20, parameters=sum(p.numel() for p in net.parameters()))
-    Path("experiments/flow.json").write_text(json.dumps(info, indent=2))
+    Path(f"experiments/{tag}.json").write_text(json.dumps(info, indent=2))
 
 
 if __name__ == "__main__":

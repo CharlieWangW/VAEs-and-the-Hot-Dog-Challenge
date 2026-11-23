@@ -1,0 +1,68 @@
+import hashlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+import torch
+
+from generate import integrate
+from models import UNet
+from vae_skeleton import VAE, vae_loss
+
+
+class Models(unittest.TestCase):
+    def test_variational_objective(self):
+        for channels, latent in ((1, 32), (3, 10)):
+            model = VAE(channels, latent)
+            self.assertLess(sum(p.numel() for p in model.parameters()), 1_000_000)
+            x = torch.zeros(2, channels, 28, 28)
+            pred, mu, logvar = model(x)
+            self.assertEqual(pred.shape, x.shape)
+            self.assertEqual(mu.shape, (2, latent))
+            loss, nll, kl = vae_loss(pred, x, mu, logvar, 0.7)
+            torch.testing.assert_close(loss, nll + 0.7 * kl)
+            loss.backward()
+            self.assertTrue(model.mu.weight.grad.isfinite().all())
+            self.assertTrue(model.logvar.weight.grad.isfinite().all())
+            _, _, identity_kl = vae_loss(pred, x, mu * 0, logvar * 0, 1.)
+            self.assertEqual(identity_kl.item(), 0.)
+
+    def test_reverse_time(self):
+        noise = torch.randn(2, 4, 14, 14)
+        data = torch.randn_like(noise)
+        for solver in ("euler", "heun"):
+            result = integrate(lambda z, t: noise - data, noise, 5, solver)
+            torch.testing.assert_close(result, data, atol=1e-6, rtol=1e-5)
+
+    def test_multiscale_velocity(self):
+        model = UNet(base=8, td=16, multiscale=True)
+        for n in (1, 3):
+            z = torch.randn(n, 4, 14, 14)
+            pred = model(z, torch.rand(n))
+            self.assertEqual(pred.shape, z.shape)
+            pred.square().mean().backward()
+            self.assertTrue(model.attention.in_proj_weight.grad.isfinite().all())
+
+    def test_generation_contract(self):
+        script = Path(__file__).resolve().parents[1] / "generate.py"
+        with tempfile.TemporaryDirectory() as temp:
+            for n in (1, 17, 1024):
+                dest = Path(temp) / str(n)
+                subprocess.run([sys.executable, str(script), "--out", str(dest), "--n", str(n)],
+                               cwd=temp, check=True)
+                images = list(dest.iterdir())
+                self.assertEqual(len(images), n)
+                hashes = set()
+                for path in images:
+                    with Image.open(path) as image:
+                        self.assertEqual((image.format, image.mode, image.size), ("PNG", "RGB", (112, 112)))
+                        self.assertGreater(max(high-low for low, high in image.getextrema()), 0)
+                        hashes.add(hashlib.sha256(image.tobytes()).digest())
+                self.assertEqual(len(hashes), n)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,11 @@
+{
+  "steps": 20000,
+  "seed": 38,
+  "batch": 64,
+  "base": 32,
+  "gpu": "NVIDIA GeForce RTX 4060",
+  "seconds": 382.37441730000137,
+  "preparation_seconds": 0.21382960000119056,
+  "peak_mib": 120.453125,
+  "parameters": 522404
+}
