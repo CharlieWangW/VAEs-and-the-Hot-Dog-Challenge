@@ -17,7 +17,7 @@ A 436,900-parameter residual convolutional network predicts velocity at 14×14 w
 | Single scale | 60,000 | 1 | 0.07319 | **271.23** |
 | **Selected single scale** | **60,000** | **0.5** | **0.07730** | **298.88** |
 
-Longer training improved both local metrics. The larger attention variant underperformed at equal updates. Euler at 6,000 steps gave 0.04068 versus Heun’s 0.03992 on this seed. Full guidance gave the closest CLIP distribution. Half guidance improved recognition, retained more texture in the contact sheet and substantially improved distribution distance over unguided sampling. These are single-seed comparisons. Official Part 2 scores await LabTS.
+Longer training improved both local metrics. The larger attention variant underperformed at equal updates. Euler at 6,000 steps gave 0.04068 versus Heun’s 0.03992 on this seed. Full guidance gave the closest CLIP distribution. Half guidance improved recognition, retained more texture in the contact sheet and substantially improved distribution distance over unguided sampling. These are single-seed comparisons. LabTS scored commit `101de830` at 10.7/25 with classifier metric 0.0773, diversity factor 1.0000 and CMMD 3.1372.
 
 **Budget.** The single-scale run took 920.6 cumulative training-loop seconds on the local RTX 4060 and the separate 522,404-parameter attention run took 382.4 seconds. Runs partially overlapped. Initial latent preparation and setup took 41.7 seconds. Peak PyTorch allocation including preparation was 411 MiB. Both runs used training seed 38. Flow and decoder weights are stored in half precision and loaded into FP32 modules for generation.
 
@@ -28,3 +28,4 @@ Longer training improved both local metrics. The larger attention variant underp
 The bottom row includes a recognisable diagonal sausage and a horizontal filled bun. In the top-right panel, disconnected red pieces sit inside an almost circular bun. Several plates have clean silhouettes while fillings lose texture or merge into glossy red bands. Early-model guidance improves coarse shape more consistently than topping detail.
 
 **Attribution.** Course starter residual blocks, dataset loader and public classifier; frozen MIT-licensed TAESD encoder and decoder from revision fdbae2df989db95761f482efb8977e1182fb68d2; OpenAI CLIP ViT-B/32 for evaluation only. Guidance adapts the early-model idea of Karras et al. to the trained velocity field. OpenAI Codex assisted with coding, experiments, analysis, and writing. [TAESD](https://github.com/madebyollin/taesd/tree/fdbae2df989db95761f482efb8977e1182fb68d2) · [Autoguidance](https://arxiv.org/abs/2406.02507) · [CLIP](https://github.com/openai/CLIP)
+
