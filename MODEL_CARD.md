@@ -1,5 +1,13 @@
 # Hot-dog generation with latent rectified flow
 
+**Selected generator.** The default is the pose-conditioned 112-pixel flow with 32 learned layout embeddings, early-model guidance, 32 stochastic Heun steps and the unpaired RGB refiner. The flow checkpoint includes the early field, layout and orientation probabilities and refiner. The three committed weight files total 5,673,336 bytes. The normal entry point produced a public metric of 0.1984 and local CLIP distance of 144.00 on seed 381. Seed 9023 gave 0.1771 and 147.69. All 1,024 samples in each run were kept, with no detected near-duplicates.
+
+![First sixteen samples from the selected model, seed 381](figures/selected_flow.png)
+
+Most central samples show a long sausage and two bun edges. The top-left plate has a grainy halo, and the lower-left green filling blends into the bun. Several plates contain repeated parallel sausages. Sharper detail improved recognition while leaving occasional compositional errors.
+
+The alternative high-resolution model trained for 48,000 updates from scratch on 224-pixel encodings and their horizontal flips. Its 2,524,688-parameter multiscale velocity network used AdamW, batch 48, a 500-step warmup to 0.0003 and a drop to 0.000195 after 30,000 updates. Training took 1,869.1 s on the local RTX 4060. Its 32-step sampler scored 0.0902 with local distance 263.52, or 0.1380 and 241.11 after applying the same unpaired refiner to its PNGs. The smaller pose model led both measures.
+
 **Method and data.** A frozen TAESD encoder compresses bilinearly resized 112×112 RGB images in [0,1] to deterministic 4×14×14 latents. Its small decoder ships with the repository for offline sampling. The only generator training data were the 9,000 synthetic images in the official training split. Training caches FP16 codes and standardises each channel with training-set moments. The 1,000-image test split supplies monitoring loss and a distribution reference.
 
 The 436,900-parameter baseline residual convolutional network predicts velocity at 14×14 with sinusoidal time embeddings. For data latent x, independent standard normal e and uniform t, it learns e−x at (1−t)x + te. AdamW minimises velocity MSE at a constant learning rate of 0.0003, batch 64 and gradient norm limit 1. The baseline sampler integrates from noise to data with 24 Heun steps, using the EMA models at steps 60,000 and 1,500. Its velocity is 1.5v(late) − 0.5v(early). At intermediate times (0.05 < t < 0.85) the selected sampler first increases the noise level by three time increments with fresh Gaussian noise, then integrates back to the next scheduled time. After undoing standardisation, the frozen decoder outputs RGB. All generated images are kept.

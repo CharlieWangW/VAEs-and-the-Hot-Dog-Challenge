@@ -73,6 +73,22 @@ python evaluate_distribution.py guided_samples
 
 Train the full-resolution attention variant with `python train.py --context-init _runs/flow_60000.pt --steps 20000`. It starts from the existing EMA and adds a zero-initialised attention output.
 
+To reproduce the pose-conditioned generator and its RGB refinement on GPU Dojo, run the following from the repository root with CUDA PyTorch, torchvision and the extras in `requirements.txt`. The first command trains the single-scale model directly to 60,000 steps and saves the required early checkpoint along the way. If you already completed the baseline and attention runs above, start with `train_layout.py`. The 4,096 generated training inputs use a separate seed from the evaluation images.
+
+```bash
+python train.py --steps 60000
+python train.py --context-init _runs/flow_60000.pt --steps 20000
+python train_layout.py --init _runs/context_20000.pt --steps 15000 --pose
+python train_detail.py --steps 5000
+python generate.py --ckpt _runs/context_20000.pt --weak _runs/flow_1500.pt --guidance 0.5 --steps 20 --churn 3 --seed 14285 --n 4096 --out _runs/transfer_train14285
+python train_detail.py --init _runs/detail_5000.pt --generated _runs/transfer_train14285 --steps 10000
+python package_flow.py _runs/pose_layout_15000.pt _runs/reproduced.pt --weak _runs/flow_1500.pt --detail _runs/transfer_10000.pt --steps 32 --churn 4 --guidance 0.5 --early-strength 0.5
+python generate.py --ckpt _runs/reproduced.pt --out reproduced_samples --n 1024
+python selfeval.py reproduced_samples
+```
+
+The separate higher-resolution experiment uses `python train_pyramid.py --steps 48000`. It caches 224-pixel encodings and writes an EMA every 1,000 updates. Use `--resume` to recover from the last saved optimiser checkpoint.
+
 Use `generate.py --ckpt PATH` to sample a specific checkpoint. Run `python selfeval.py samples` to evaluate saved PNGs with the supplied classifier. Experiments and figures are in `experiments/` and `figures/`. LabTS provides the official scores.
 
 ## Where to run it
