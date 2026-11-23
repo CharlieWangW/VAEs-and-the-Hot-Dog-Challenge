@@ -71,6 +71,8 @@ def main():
     p.add_argument("--resume", type=Path)
     p.add_argument("--multiscale", action="store_true")
     args = p.parse_args()
+    if args.steps < 1 or args.batch < 1 or args.base < 8 or args.base % 8:
+        p.error("Use positive steps and batch size, and a positive base divisible by eight")
     tag = "multiscale" if args.multiscale else "flow"
     for folder in ("_runs", "experiments", "checkpoints", "figures"):
         Path(folder).mkdir(exist_ok=True)
@@ -94,6 +96,8 @@ def main():
         state = torch.load(args.resume, weights_only=True)
         if (args.seed, args.base, args.batch) != tuple(state["settings"]):
             raise ValueError("Resume with the original seed, base and batch")
+        if args.steps <= state["step"]:
+            p.error("Resume with a larger target step count than the checkpoint")
         net.load_state_dict(state["net"])
         ema.load_state_dict(state["ema"])
         opt.load_state_dict(state["opt"])

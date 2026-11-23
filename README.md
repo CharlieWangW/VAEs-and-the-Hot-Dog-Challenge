@@ -64,6 +64,13 @@ python evaluate_flow.py --checkpoints _runs/flow_20000.pt _runs/multiscale_20000
 python train.py --steps 60000 --resume _runs/flow_resume.pt
 ```
 
+To reproduce a guided sample set and its separate CLIP distribution check, use the late and early weights from the same run. The packaged guided sampler includes both velocity networks and the frozen decoder.
+
+```bash
+python generate.py --ckpt _runs/flow_60000.pt --weak _runs/flow_1500.pt --out guided_samples --n 1024
+python evaluate_distribution.py guided_samples
+```
+
 Use `generate.py --ckpt PATH` to sample a specific checkpoint. Run `python selfeval.py samples` to evaluate saved PNGs with the supplied classifier. Experiments and figures are in `experiments/` and `figures/`. LabTS provides the official scores.
 
 ## Where to run it
