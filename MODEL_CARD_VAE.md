@@ -21,8 +21,10 @@ Timings cover epoch loops on a local NVIDIA RTX 4060. On the first 1,024 trainin
 
 The MNIST prior produces several legible 3s, 6s and 9s alongside broken strokes. Hot-dog samples preserve broad orange centres and grey backgrounds but lose bun edges and toppings. Downsampling removes texture before training. The ten-dimensional bottleneck and squared pixel error favour averaging ambiguous details. The positive held-out KL shows the encoder still conveys information. Challenge generation bilinearly enlarges 28×28 prior samples to 112×112.
 
-**Official LabTS result.** Commit `0a95ee8b7143216abb682d7a117bb8971970b9fd` generated 1,024 images in 50 seconds on 23 November 2026. Mean hot-dog probability was 0.0090, diversity factor 0.0645, classifier metric 0.0006 and CMMD 6.5770. The generation challenge awarded 0.0/25. The classifier component reached the floor, giving zero combined quality despite a positive distributional score of 8.7/100. The leaderboard row is reproduced below. Sources include torchvision MNIST, the supplied course dataset loader and starter skeleton. OpenAI Codex assisted with implementation, training, figure generation and writing. No pretrained weights were used in Part 1.
+**Official LabTS result.** Commit `0a95ee8b7143216abb682d7a117bb8971970b9fd` generated 1,024 images in 50 seconds on 23 November 2026. Mean hot-dog probability was 0.0090, diversity factor 0.0645, classifier metric 0.0006 and CMMD 6.5770. The generation challenge awarded 0.0/25. The classifier component reached the floor, giving zero combined quality despite a positive distributional score of 8.7/100. The leaderboard row is reproduced below. Sources include torchvision MNIST, the supplied course dataset loader and starter skeleton. No pretrained weights were used in Part 1.
 
 
 
 ![Official leaderboard row for the Part 1 VAE](figures/leaderboard.png)
+
+OpenAI Codex assisted with code, experiments, figures and documentation.

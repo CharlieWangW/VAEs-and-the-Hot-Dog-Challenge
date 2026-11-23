@@ -25,6 +25,7 @@ def main():
     p.add_argument("--guidance", type=float)
     p.add_argument("--churn", type=float)
     args = p.parse_args()
+    Path("experiments").mkdir(exist_ok=True)
     detector = get_classifier("cuda")
     decoder = Decoder().cuda().eval()
     decoder.load_state_dict(torch.load("checkpoints/taesd_decoder.pt", weights_only=True))

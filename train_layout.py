@@ -83,6 +83,8 @@ def main():
     p.add_argument("--classes", type=int, default=32)
     p.add_argument("--pose", action="store_true")
     args = p.parse_args()
+    for folder in ("_runs", "experiments"):
+        Path(folder).mkdir(exist_ok=True)
     torch.manual_seed(112)
     rng = torch.Generator(device="cuda").manual_seed(112)
     torch.backends.cudnn.allow_tf32 = True

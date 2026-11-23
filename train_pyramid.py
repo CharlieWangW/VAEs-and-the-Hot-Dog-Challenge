@@ -60,6 +60,8 @@ def main():
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
+    for folder in ("_runs", "experiments"):
+        Path(folder).mkdir(exist_ok=True)
     torch.manual_seed(229)
     rng = torch.Generator(device="cuda").manual_seed(229)
     torch.backends.cudnn.allow_tf32 = True

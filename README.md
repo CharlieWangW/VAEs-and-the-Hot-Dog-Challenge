@@ -1,9 +1,6 @@
 # Hot-dog generation coursework
 
-Use these two primary references for this project.
-
-- [Official coursework specification](references/60038_1_spec.pdf) defines the requirements and marking criteria. It takes precedence if the implementation guidance differs.
-- [Coursework implementation prompt](references/HOTDOG_COURSEWORK_AGENT.md) guides implementation, experiments, and verification.
+The [official coursework specification](GenAI_Coursework.pdf) defines the requirements and marking criteria.
 
 The coursework is worth 100 marks in three parts:
 
@@ -44,7 +41,6 @@ Sampling loads the committed weights and runs offline. Use a fresh output direct
 ```bash
 python -m pip install -r requirements.txt
 python generate.py --out samples --n 1024
-python -m unittest discover -s tests -v
 ```
 
 Part 1 submission `0a95ee8` defaults to the trained hot-dog VAE. Later commits expose this model with `--model vae`.
@@ -99,7 +95,7 @@ python train_detail.py --generated _runs/pose_refiner_train14285 --init _runs/de
 python package_flow.py _runs/pose_layout_w48_15000.pt _runs/reproduced_wide.pt --weak _runs/flow_1500.pt --detail _runs/pose_refiner_10000.pt --steps 32 --churn 4 --guidance 0.5 --early-strength 0.5 --early-window 0.2 0.8
 ```
 
-Use `generate.py --ckpt PATH` to sample a specific checkpoint. Run `python selfeval.py samples` to evaluate saved PNGs with the supplied classifier. Experiments and figures are in `experiments/` and `figures/`. LabTS provides the official scores.
+Use `generate.py --ckpt PATH` to sample a specific checkpoint. Run `python selfeval.py samples` to evaluate saved PNGs with the supplied classifier. Training and evaluation scripts write their logs to the local `experiments/` directory. LabTS provides the official scores.
 
 ## Where to run it
 

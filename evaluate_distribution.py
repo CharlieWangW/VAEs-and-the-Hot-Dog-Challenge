@@ -19,6 +19,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("folders", nargs="+", type=Path)
     args = parser.parse_args()
+    Path("experiments").mkdir(exist_ok=True)
     weights = Path("_deps/ViT-B-32.pt")
     if not weights.exists():
         weights.parent.mkdir(exist_ok=True)

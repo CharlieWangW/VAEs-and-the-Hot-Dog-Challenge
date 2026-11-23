@@ -1,6 +1,20 @@
 # Hot-dog generation with latent rectified flow
 
-**Current candidate, locally evaluated.** The default generator now uses width 48 with 60,000 base updates, 20,000 attention updates and 15,000 pose-conditioned updates. It retains the original 32-channel early model and applies its guidance only for 0.2 < t < 0.8. Layout guidance stays active throughout. A 10,000-update RGB refiner was fitted using 4,096 independently generated training images from the 32-channel pose model. The committed weights total 6,664,456 bytes. On seeds 381 and 9023 the public metrics were 0.2519 and 0.2412, local CLIP distances were 132.57 and 133.32, and both sets of 1,024 images had zero detected near-duplicates. The same wider model with the earlier refiner had lower local distances (120.49 and 120.43) but lower recognition (0.2256 and 0.2195). The candidate prioritises the stronger recognition while improving both metrics over the previous default on each seed. Official testing is pending. [Per-seed comparisons](experiments/local_width_guidance.csv)
+**Current generator.** The default uses width 48 with 60,000 base updates, 20,000 attention updates and 15,000 pose-conditioned updates. The three stages took 1,429.5, 391.2 and 285.4 seconds on the local RTX 4060. The original 32-channel early model guides only at 0.2 < t < 0.8. Layout guidance stays active throughout. The RGB refiner trained for 10,000 updates in 665.9 seconds using 4,096 independently generated training images from the 32-channel pose model. The committed weights total 6,664,456 bytes.
+
+| Width and sampling change | Classifier, seeds 381 / 9023 ↑ | Local CLIP distance, seeds 381 / 9023 ↓ |
+|---|---:|---:|
+| 32, original | 0.1984 / 0.1771 | 144.00 / 147.69 |
+| 32, mid-trajectory early guidance | 0.2164 / 0.2017 | 141.51 / 148.14 |
+| 32, no early guidance | 0.1505 / 0.1562 | 226.56 / 226.99 |
+| 32, retrained refiner | 0.2231 / 0.2021 | 160.65 / 161.86 |
+| 32, mid-trajectory guidance and retrained refiner | 0.2385 / 0.2266 | 154.19 / 158.68 |
+| 48, original guidance and refiner | 0.1944 / 0.1962 | 121.72 / 122.80 |
+| 48, retrained refiner | 0.2252 / 0.2118 | 139.96 / 141.73 |
+| 48, mid-trajectory guidance | 0.2256 / 0.2195 | 120.49 / 120.43 |
+| 48, mid-trajectory guidance and retrained refiner | 0.2519 / 0.2412 | 132.57 / 133.32 |
+
+Each setting generated 1,024 images per seed with zero detected near-duplicates. The selected setting improved both local metrics over the width-32 baseline on each seed. LabTS reported a scorer CUDA out-of-memory error for `ed0db0a1dd59` and recorded no score. A local re-run validated all 1,024 RGB PNGs at 112×112 and reproduced the seed-381 classifier metric.
 
 ![First sixteen samples from the wider candidate](figures/wide_pose.png)
 
@@ -57,5 +71,7 @@ The bottom row includes a recognisable diagonal sausage and a horizontal filled 
 
 For unpaired RGB refinement, a separate noise seed produced 4,096 training inputs from the attention model. The detail network continued training for 10,000 updates (570.8 s), combining paired reconstruction supervision with adversarial and coarse-content losses on these generated inputs. Neither evaluator supplied a training signal. On the same pose-model PNGs, the paired refiner scored 0.1672 and 154.99; the unpaired extension scored 0.1984 and 147.40. Both used 0.68 MB of detail weights and had zero local near-duplicates.
 
-**Attribution.** Course starter residual blocks, dataset loader and public classifier; frozen MIT-licensed TAESD encoder and decoder from revision fdbae2df989db95761f482efb8977e1182fb68d2; OpenAI CLIP ViT-B/32 for evaluation only. Guidance adapts the early-model idea of Karras et al. to the trained velocity field. OpenAI Codex assisted with coding, experiments, analysis, and writing. [TAESD](https://github.com/madebyollin/taesd/tree/fdbae2df989db95761f482efb8977e1182fb68d2) · [Autoguidance](https://arxiv.org/abs/2406.02507) · [CLIP](https://github.com/openai/CLIP)
+**Attribution.** The implementation uses the course starter residual blocks, dataset loader and public classifier, plus the frozen MIT-licensed TAESD encoder and decoder. CLIP ViT-B/32 was used for evaluation. Guidance adapts the early-model method of Karras et al. and a limited guidance interval. [TAESD](https://github.com/madebyollin/taesd/tree/fdbae2df989db95761f482efb8977e1182fb68d2) · [Autoguidance](https://arxiv.org/abs/2406.02507) · [Limited guidance](https://arxiv.org/abs/2404.07724) · [CLIP](https://github.com/openai/CLIP)
+
+OpenAI Codex assisted with code, experiments, analysis and documentation.
 

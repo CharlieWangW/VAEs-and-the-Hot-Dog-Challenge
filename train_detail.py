@@ -48,6 +48,8 @@ def main():
     p.add_argument("--init", type=Path)
     p.add_argument("--run-name", help="Distinct filename prefix for this training run")
     args = p.parse_args()
+    for folder in ("_runs", "experiments"):
+        Path(folder).mkdir(exist_ok=True)
     tag = "transfer" if args.generated else "detail"
     if args.run_name:
         if not args.run_name.replace("_", "").isalnum():
