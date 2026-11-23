@@ -8,9 +8,42 @@ from pathlib import Path
 
 import torch
 from torch.nn import functional as F
+from torch.utils.data import DataLoader
+from torchvision import transforms
 
 from models import UNet
-from train import cache_latents
+from courseutils import get_dataset
+from pose import estimate_pose, transform_pose
+from tiny_autoencoder import Encoder
+from train import REV, cache_latents
+
+
+@torch.inference_mode()
+def pose_latents():
+    cache = Path(f"_runs/pose-{REV}-112.pt")
+    if cache.exists():
+        return torch.load(cache, weights_only=True)
+    weights = Path("_deps/taesd/taesd_encoder.pth")
+    if not weights.exists():
+        weights.parent.mkdir(parents=True, exist_ok=True)
+        torch.hub.download_url_to_file(f"https://raw.githubusercontent.com/madebyollin/taesd/{REV}/taesd_encoder.pth",
+                                       str(weights), hash_prefix="15bc6128f0ac51c673d3427216082ebfa62402ffc89763af74edfe259b32d49d")
+    encoder = Encoder().cuda().eval()
+    encoder.load_state_dict(torch.load(weights, weights_only=True))
+    data = {}
+    transform = transforms.Compose([transforms.Resize((112,112)), transforms.ToTensor()])
+    for split in ("train","test"):
+        codes, poses = [], []
+        for images, _ in DataLoader(get_dataset("_data", transform, split), batch_size=32):
+            images = images.cuda()
+            pose = estimate_pose(images)
+            codes.append(encoder(transform_pose(images, pose)).cpu().half())
+            poses.append(pose.cpu())
+        data[split] = torch.cat(codes)
+        data[f"{split}_pose"] = torch.cat(poses)
+    torch.save(data, cache.with_suffix(".tmp"))
+    cache.with_suffix(".tmp").replace(cache)
+    return data
 
 
 def layout_features(x):
@@ -48,15 +81,20 @@ def main():
     p.add_argument("--init", type=Path, required=True)
     p.add_argument("--steps", type=int, default=20000)
     p.add_argument("--classes", type=int, default=32)
+    p.add_argument("--pose", action="store_true")
     args = p.parse_args()
     torch.manual_seed(112)
     rng = torch.Generator(device="cuda").manual_seed(112)
     torch.backends.cudnn.allow_tf32 = True
     ck = torch.load(args.init, weights_only=True, map_location="cpu")
-    data = cache_latents()
+    tag = "pose_layout" if args.pose else "layout"
+    data = pose_latents() if args.pose else cache_latents()
     mean, std = ck["mean"].cuda(), ck["std"].cuda()
     train, test = [(data[k].cuda().float() - mean) / std for k in ("train", "test")]
     labels, val_labels, sizes = cluster(train, test, args.classes, rng)
+    if args.pose:
+        joint = torch.bincount(labels.cpu() * 4 + data["train_pose"], minlength=args.classes * 4)
+        pose_counts = joint.reshape(args.classes, 4).float()
     model = UNet(base=ck["base"], td=ck["td"], global_context=True, classes=args.classes).cuda()
     status = model.load_state_dict(ck["model"], strict=False)
     if status.missing_keys != ["layout.weight"] or status.unexpected_keys:
@@ -81,17 +119,19 @@ def main():
             elapsed = time.perf_counter() - start
             rows.append(dict(step=step, loss=error.item(), validation=val, seconds=elapsed))
             print(rows[-1], flush=True)
-            with Path("experiments/layout.csv").open("w", newline="") as f:
+            with Path(f"experiments/{tag}.csv").open("w", newline="") as f:
                 w = csv.DictWriter(f, fieldnames=rows[0])
                 w.writeheader()
                 w.writerows(rows)
             out = {k: ck[k] for k in ("base", "td", "global_context", "mean", "std")}
             out.update(step=step, layout_probabilities=(sizes / sizes.sum()).cpu(), guidance=1., churn=3.,
                        model={k: v.cpu().half() for k, v in ema.state_dict().items()})
-            torch.save(out, f"_runs/layout_{step}.pt")
+            if args.pose:
+                out["pose_counts"] = pose_counts
+            torch.save(out, f"_runs/{tag}_{step}.pt")
     info = dict(seed=112, steps=args.steps, cluster_sizes=sizes.tolist(), seconds=elapsed,
                 gpu=torch.cuda.get_device_name(), peak_mib=torch.cuda.max_memory_allocated() / 2**20)
-    Path("experiments/layout.json").write_text(json.dumps(info, indent=2))
+    Path(f"experiments/{tag}.json").write_text(json.dumps(info, indent=2))
 
 
 if __name__ == "__main__":

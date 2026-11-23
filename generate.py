@@ -9,15 +9,21 @@ from torchvision.utils import save_image
 from vae_skeleton import VAE
 from models import UNet
 from detail import DetailNet
+from pose import transform_pose
+from pyramid import PyramidFlow
 from tiny_autoencoder import Decoder
 
 ROOT = Path(__file__).resolve().parent
 
 
 def load_velocity(ck, device):
-    net = UNet(base=ck["base"], td=ck["td"], multiscale=ck.get("multiscale", False),
-               global_context=ck.get("global_context", False),
-               classes=len(ck.get("layout_probabilities", []))).to(device).eval()
+    classes = len(ck.get("layout_probabilities", []))
+    if ck.get("pyramid"):
+        net = PyramidFlow(ck["width"], classes)
+    else:
+        net = UNet(base=ck["base"], td=ck["td"], multiscale=ck.get("multiscale", False),
+                   global_context=ck.get("global_context", False), classes=classes)
+    net = net.to(device).eval()
     net.load_state_dict(ck["model"])
     return net
 
@@ -96,12 +102,21 @@ def main():
         if args.weak:
             weak = torch.load(args.weak, map_location="cpu", weights_only=True)
         if weak is not None:
-            weak = load_velocity(weak, device)
+            weak_classes = len(weak.get("layout_probabilities", []))
+            early_model = load_velocity(weak, device)
+            if weak_classes:
+                def weak(z, t):
+                    return early_model(z, t, torch.full_like(t, weak_classes, dtype=torch.long))
+            else:
+                weak = early_model
             if probabilities is None:
                 model = guided_velocity(model, weak, strength)
         early_strength = ck.get("early_strength", 0.5) if args.early_strength is None else args.early_strength
         if probabilities is not None:
             probabilities = probabilities.to(device)
+        pose_counts = ck.get("pose_counts")
+        if pose_counts is not None:
+            pose_counts = pose_counts.to(device)
         decoder = Decoder().to(device).eval()
         decoder.load_state_dict(torch.load(ROOT / "checkpoints/taesd_decoder.pt", weights_only=True))
         detail = None
@@ -117,15 +132,21 @@ def main():
     for offset in range(0, args.n, args.batch):
         count = min(args.batch, args.n - offset)
         if args.model == "flow":
-            noise = torch.randn(count, 4, 14, 14, device=device)
+            side = ck.get("latent_side", 14)
+            noise = torch.randn(count, 4, side, side, device=device)
             velocity = model
             if probabilities is not None:
                 labels = torch.multinomial(probabilities, count, replacement=True)
                 velocity = layout_velocity(model, labels, len(probabilities), strength, weak, early_strength)
             z = integrate(velocity, noise, steps, args.solver, churn)
             images = decoder(z * std + mean).clamp(0, 1)
+            if images.shape[-1] != 112:
+                images = F.interpolate(images, (112, 112), mode="bilinear", align_corners=False, antialias=True)
             if detail is not None:
                 images = detail(images).clamp(0, 1)
+            if pose_counts is not None:
+                poses = torch.multinomial(pose_counts[labels], 1).flatten()
+                images = transform_pose(images, poses, inverse=True)
         else:
             z = torch.randn(count, model.latent_dim, device=device)
             images = F.interpolate((model.decode(z) + 1) / 2, size=112, mode="bilinear", align_corners=False)
