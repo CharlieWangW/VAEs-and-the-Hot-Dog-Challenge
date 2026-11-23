@@ -27,6 +27,8 @@ With weights fixed, intermediate re-noising at strengths 1 and 3 raised the loca
 
 **Current candidate.** Starting from the 60,000-step EMA, a four-head attention layer at full latent resolution mixes all 196 positions in the middle residual block. A zero-initialised output projection preserved the starting velocity field. Another 20,000 AdamW updates trained all 466,212 parameters in 352.9 s (183 MiB peak allocated). Sampling uses the refined EMA with the same early-model guidance, stochastic refresh and decoder. On 1,024 unfiltered images, the local classifier metric rose from 0.0933 to 0.0946, duplicate fraction remained zero and local CLIP distance fell from 253.74 to 230.57. Held-out velocity MSE fell from 1.0629 to 1.0484. Continued training and the added attention both changed in this comparison.
 
+LabTS awarded the attention-refined commit `bef48da06f99` **14.5/25** on 1,024 images. The classifier metric was 0.0946, diversity was 1.0000, CMMD was 2.661 and the leaderboard reported 4.8 MB of weights. A clean clone of this commit passed all six tests, including offline generation of 1, 17 and 1,024 distinct RGB PNGs at 112×112. [Official result](https://gpudojo.doc.ic.ac.uk/leaderboard/?q=bef48da)
+
 ![First sixteen attention-refined samples](figures/context_flow.png)
 
 The bottom row includes a recognisable diagonal sausage and a horizontal filled bun. In the top-right panel, disconnected red pieces sit inside an almost circular bun. Several plates have clean silhouettes while fillings lose texture or merge into glossy red bands. Early-model guidance improves coarse shape more consistently than topping detail.
