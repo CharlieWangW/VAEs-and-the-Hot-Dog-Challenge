@@ -34,8 +34,10 @@ def main():
         net.load_state_dict(ck["model"])
         tag = "multiscale" if ck.get("multiscale") else "flow"
         out = Path("experiments/comparisons.csv" if tag == "flow" else "experiments/multiscale_comparisons.csv")
+        weak = ck.get("weak")
         if args.weak:
             weak = torch.load(args.weak, map_location="cuda", weights_only=True)
+        if weak is not None:
             net = guided_velocity(net, load_velocity(weak, "cuda"), args.guidance)
             tag += f"_guide{weak['step']}_{args.guidance:g}"
             out = Path(f"experiments/{tag}_comparisons.csv")

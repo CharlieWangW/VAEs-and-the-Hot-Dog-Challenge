@@ -64,8 +64,10 @@ def main():
     ck = torch.load(args.ckpt or ROOT / "checkpoints" / name, map_location="cpu", weights_only=True)
     if args.model == "flow":
         model = load_velocity(ck, device)
+        weak = ck.get("weak")
         if args.weak:
             weak = torch.load(args.weak, map_location="cpu", weights_only=True)
+        if weak is not None:
             model = guided_velocity(model, load_velocity(weak, device), args.guidance)
         decoder = Decoder().to(device).eval()
         decoder.load_state_dict(torch.load(ROOT / "checkpoints/taesd_decoder.pt", weights_only=True))
