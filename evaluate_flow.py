@@ -22,7 +22,7 @@ def main():
     p.add_argument("--steps", nargs="+", type=int, default=[24])
     p.add_argument("--n", type=int, default=1024)
     p.add_argument("--weak", type=Path)
-    p.add_argument("--guidance", type=float, default=1.0)
+    p.add_argument("--guidance", type=float)
     args = p.parse_args()
     detector = get_classifier("cuda")
     decoder = Decoder().cuda().eval()
@@ -36,8 +36,9 @@ def main():
         if args.weak:
             weak = torch.load(args.weak, map_location="cuda", weights_only=True)
         if weak is not None:
-            net = guided_velocity(net, load_velocity(weak, "cuda"), args.guidance)
-            tag += f"_guide{weak['step']}_{args.guidance:g}"
+            strength = ck.get("guidance", 1.) if args.guidance is None else args.guidance
+            net = guided_velocity(net, load_velocity(weak, "cuda"), strength)
+            tag += f"_guide{weak['step']}_{strength:g}"
             out = Path(f"experiments/{tag}_comparisons.csv")
         for solver in args.solvers:
             for steps in args.steps:

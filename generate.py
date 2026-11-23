@@ -51,7 +51,7 @@ def main():
     parser.add_argument("--steps", type=int, default=24)
     parser.add_argument("--solver", choices=["heun", "euler"], default="heun")
     parser.add_argument("--weak", type=Path)
-    parser.add_argument("--guidance", type=float, default=1.0)
+    parser.add_argument("--guidance", type=float, help="Override the checkpoint guidance strength")
     args = parser.parse_args()
     if args.n < 1 or args.batch < 1 or args.steps < 1:
         parser.error("n and batch must be positive")
@@ -68,7 +68,8 @@ def main():
         if args.weak:
             weak = torch.load(args.weak, map_location="cpu", weights_only=True)
         if weak is not None:
-            model = guided_velocity(model, load_velocity(weak, device), args.guidance)
+            strength = ck.get("guidance", 1.) if args.guidance is None else args.guidance
+            model = guided_velocity(model, load_velocity(weak, device), strength)
         decoder = Decoder().to(device).eval()
         decoder.load_state_dict(torch.load(ROOT / "checkpoints/taesd_decoder.pt", weights_only=True))
         mean, std = ck["mean"].to(device), ck["std"].to(device)

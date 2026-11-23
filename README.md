@@ -67,7 +67,7 @@ python train.py --steps 60000 --resume _runs/flow_resume.pt
 To reproduce a guided sample set and its separate CLIP distribution check, use the late and early weights from the same run. The packaged guided sampler includes both velocity networks and the frozen decoder.
 
 ```bash
-python generate.py --ckpt _runs/flow_60000.pt --weak _runs/flow_1500.pt --out guided_samples --n 1024
+python generate.py --ckpt _runs/flow_60000.pt --weak _runs/flow_1500.pt --guidance 0.5 --out guided_samples --n 1024
 python evaluate_distribution.py guided_samples
 ```
 

@@ -1,22 +1,30 @@
-# Latent rectified flow for hot-dog generation
+# Hot-dog generation with latent rectified flow
 
-**20,000-step guided candidate.** The training split contains 9,000 course-supplied synthetic images. A frozen Tiny AutoEncoder for Stable Diffusion (TAESD) encodes each RGB image after bilinear resize to 112×112 and scaling to [0,1]. Its deterministic 4×14×14 codes are cached in FP16. Per-channel training means and standard deviations centre and scale codes. The separate 1,000-image test split supplies monitoring loss. TAESD lets the complete decoder ship with the model for offline sampling.
+**Method and data.** A frozen TAESD encoder compresses bilinearly resized 112×112 RGB images in [0,1] to deterministic 4×14×14 latents. Its small decoder ships with the repository for offline sampling. The only generator training data were the 9,000 synthetic images in the official training split. Training caches FP16 codes and standardises each channel with training-set moments. The 1,000-image test split supplies monitoring loss and a distribution reference.
 
-The width-32 convolutional residual network uses sinusoidal time embeddings and skip connections at 14×14. For data code x, independent Gaussian e and uniform t, the input is (1−t)x + te and the velocity target is e−x. AdamW minimises mean squared velocity error (constant learning rate 0.0003, batch 64, gradient norm limit 1). The sampler integrates EMA weights from t=1 to 0 with 24 Heun steps, restores channel scale, decodes and clips to [0,1]. All samples are retained.
+A 436,900-parameter residual convolutional network predicts velocity at 14×14 with sinusoidal time embeddings. For data latent x, independent standard normal e and uniform t, it learns e−x at (1−t)x + te. AdamW minimises velocity MSE at a constant learning rate of 0.0003, batch 64 and gradient norm limit 1. The final sampler integrates from noise to data with 24 Heun steps, using the EMA models at steps 60,000 and 1,500. Its velocity is 1.5v(late) − 0.5v(early). After undoing standardisation, the frozen decoder outputs RGB. All generated images are kept.
 
-**Measured budget.** On a local RTX 4060, the 436,900-parameter network took 312 cumulative training-loop seconds to reach 20,000 updates. Initial dataset encoding and setup took 41.7 s. Peak torch allocation was 411 MiB including encoding. Measurement excludes Python startup and public scoring. Training seed 38.
+**What changed.** Every row uses the same 1,024 Gaussian draws, seed 381 and 24 Heun steps. The supplied local classifier found zero near-duplicates for these runs. The independent distribution measure is biased Gaussian MMD² × 1,000 on normalised OpenAI CLIP ViT-B/32 features against the held-out images (bandwidth 0.5). Its scale differs from LabTS CMMD. Dashes indicate unmeasured values.
 
-| Training steps | Sampler | Held-out velocity MSE | Local public metric |
-|---:|---|---:|---:|
-| 1,500 | Heun 24 | 1.230 | 0.02367 |
-| 6,000 | Heun 24 | 1.125 | 0.03992 |
-| 6,000 | Euler 24 | 1.125 | 0.04068 |
-| 20,000 | Heun 24 | 1.084 | 0.05594 |
+| Architecture | Updates | Guidance | Public metric ↑ | Local CLIP MMD² × 1,000 ↓ |
+|---|---:|---:|---:|---:|
+| Single scale | 1,500 | 0 | 0.02367 | — |
+| Single scale | 6,000 | 0 | 0.03992 | — |
+| 7×7 attention bottleneck | 20,000 | 0 | 0.04351 | 464.99 |
+| Single scale | 20,000 | 0 | 0.05594 | 431.72 |
+| Single scale | 20,000 | 1 | 0.05946 | 329.24 |
+| Single scale | 60,000 | 0 | 0.06578 | 387.53 |
+| Single scale | 60,000 | 1 | 0.07319 | **271.23** |
+| **Selected single scale** | **60,000** | **0.5** | **0.07730** | **298.88** |
 
-Each row uses 1,024 unfiltered outputs, seed 381, and the supplied classifier and duplicate rule. Duplicate fraction was zero throughout. Longer training improved the public metric. Switching solvers at 6,000 steps changed it by only 0.00076 on this seed. Official CMMD and LabTS marks require cluster evaluation.
+Longer training improved both local metrics. The larger attention variant underperformed at equal updates. Euler at 6,000 steps gave 0.04068 versus Heun’s 0.03992 on this seed. Full guidance gave the closest CLIP distribution. Half guidance improved recognition, retained more texture in the contact sheet and substantially improved distribution distance over unguided sampling. These are single-seed comparisons. Official Part 2 scores await LabTS.
 
-An additional 7×7 attention bottleneck (522,404 parameters) underperformed the original network at 20,000 steps: public metric 0.04351 versus 0.05594. Guidance instead uses the original network twice, extrapolating its velocity away from its 1,500-step estimate: 2v(strong) − v(early). This improved the 20,000-step public metric to 0.05946. On the same outputs, a separate CLIP ViT-B/32 comparison to 1,000 held-out images improved from 431.72 to 329.24 (lower is better; biased Gaussian MMD squared ×1,000, L2-normalised features, bandwidth 0.5). This local check uses a different scale from official CMMD. The guided grid has sharper plate edges and more recognisable buns, but several fillings become smooth red strips and some plates contain disconnected pieces.
+**Budget.** The single-scale run took 920.6 cumulative training-loop seconds on the local RTX 4060 and the separate 522,404-parameter attention run took 382.4 seconds. Runs partially overlapped. Initial latent preparation and setup took 41.7 seconds. Peak PyTorch allocation including preparation was 411 MiB. Both runs used training seed 38. Flow and decoder weights are stored in half precision and loaded into FP32 modules for generation.
 
-![First sixteen guided samples in generation order](figures/flow_guide1500_1_20000_heun_24.png)
+![Training and held-out velocity losses](figures/flow_training.png)
 
-**Sources.** The time-conditioned residual blocks and flow convention build on the course starter. The course supplied the training set and evaluation classifier. The frozen pretrained encoder and decoder come from Ollin Boer Bohan’s TAESD, revision fdbae2df989db95761f482efb8977e1182fb68d2, MIT licence included beside the decoder. OpenAI Codex assisted with implementation, experiment execution, analysis and writing. [TAESD source](https://github.com/madebyollin/taesd/tree/fdbae2df989db95761f482efb8977e1182fb68d2)
+![First sixteen final samples in generation order](figures/flow_guide1500_0.5_60000_heun_24.png)
+
+The bottom row includes a recognisable diagonal sausage and a horizontal filled bun. In the top-right panel, disconnected red pieces sit inside an almost circular bun. Several plates have clean silhouettes while fillings lose texture or merge into glossy red bands. Early-model guidance improves coarse shape more consistently than topping detail.
+
+**Attribution.** Course starter residual blocks, dataset loader and public classifier; frozen MIT-licensed TAESD encoder and decoder from revision fdbae2df989db95761f482efb8977e1182fb68d2; OpenAI CLIP ViT-B/32 for evaluation only. Guidance adapts the early-model idea of Karras et al. to the trained velocity field. OpenAI Codex assisted with coding, experiments, analysis, and writing. [TAESD](https://github.com/madebyollin/taesd/tree/fdbae2df989db95761f482efb8977e1182fb68d2) · [Autoguidance](https://arxiv.org/abs/2406.02507) · [CLIP](https://github.com/openai/CLIP)
