@@ -1,5 +1,7 @@
 # Hot-dog generation with latent rectified flow
 
+LabTS awarded the selected commit `4b57e50ae4de` **16.0/25** on 1,024 images. Its classifier metric was 0.1985, diversity 1.0000 and CMMD 2.650. The board reported 5.4 MB and an efficiency multiplier of ×0.99. Compared with the 14.5-point attention model, recognition accounted for most of the gain. A clean clone passed all ten tests. [Official result](https://gpudojo.doc.ic.ac.uk/leaderboard/?q=4b57e50a)
+
 **Selected generator.** The default is the pose-conditioned 112-pixel flow with 32 learned layout embeddings, early-model guidance, 32 stochastic Heun steps and the unpaired RGB refiner. The flow checkpoint includes the early field, layout and orientation probabilities and refiner. The three committed weight files total 5,673,336 bytes. The normal entry point produced a public metric of 0.1984 and local CLIP distance of 144.00 on seed 381. Seed 9023 gave 0.1771 and 147.69. All 1,024 samples in each run were kept, with no detected near-duplicates.
 
 ![First sixteen samples from the selected model, seed 381](figures/selected_flow.png)
