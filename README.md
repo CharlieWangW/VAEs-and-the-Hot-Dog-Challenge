@@ -1,7 +1,9 @@
 # Generative AI Coursework: starter
 
-**Read `GenAI_Coursework.pdf` in this directory first.** It is the specification;
-this README only tells you what the files are and how to get moving.
+Use these two primary references for this project.
+
+- [Official coursework specification](references/60038_1_spec.pdf) defines the requirements and marking criteria. It takes precedence if the implementation guidance differs.
+- [Coursework implementation prompt](references/HOTDOG_COURSEWORK_AGENT.md) guides implementation, experiments, and verification.
 
 The coursework is worth 100 marks in three parts:
 
