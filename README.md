@@ -95,6 +95,13 @@ python train_detail.py --generated _runs/pose_refiner_train14285 --init _runs/de
 python package_flow.py _runs/pose_layout_w48_15000.pt _runs/reproduced_wide.pt --weak _runs/flow_1500.pt --detail _runs/pose_refiner_10000.pt --detail-strength 0.9 --steps 32 --churn 4 --guidance 0.5 --early-strength 0.5 --early-window 0.2 0.8
 ```
 
+Continue the width-48 pose EMA and package the current sampling settings with:
+
+```bash
+python train_layout.py --pose --finetune --init _runs/pose_layout_w48_15000.pt --steps 8000 --time-sampling logit-normal
+python package_flow.py _runs/pose_layout_w48_ft_logit_8000.pt _runs/reproduced_final.pt --weak _runs/flow_1500.pt --detail _runs/pose_refiner_10000.pt --detail-strength 0.9 --steps 32 --churn 4 --guidance 0.25 --early-strength 0.5 --early-window 0.2 0.8
+```
+
 Use `generate.py --ckpt PATH` to sample a specific checkpoint. Run `python selfeval.py samples` to evaluate saved PNGs with the supplied classifier. Training and evaluation scripts write their logs to the local `experiments/` directory. LabTS provides the official scores.
 
 ## Where to run it
