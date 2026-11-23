@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 import torch
+from PIL import Image
 from torch import nn
 from torch.nn import functional as F
 from torch.utils.data import DataLoader
@@ -43,15 +44,29 @@ def gradients(x):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--steps", type=int, default=5000)
+    p.add_argument("--generated", type=Path, help="Independent generated training images for unpaired refinement")
+    p.add_argument("--init", type=Path)
     args = p.parse_args()
+    tag = "transfer" if args.generated else "detail"
     torch.manual_seed(813)
     torch.backends.cudnn.allow_tf32 = True
     data = cache_latents()
     decoder = Decoder().eval().cuda()
     decoder.load_state_dict(torch.load("checkpoints/taesd_decoder.pt", weights_only=True))
     train, recon = pairs("train", data["train"], decoder)
-    valid, valid_recon = pairs("test", data["test"][:], decoder)
+    valid, valid_recon = pairs("test", data["test"], decoder)
+    generated = None
+    if args.generated:
+        images = []
+        for path in sorted(args.generated.glob("*.png")):
+            with Image.open(path) as source:
+                images.append(transforms.functional.pil_to_tensor(source.convert("RGB")))
+        if not images:
+            raise ValueError("Provide a folder containing generated RGB training images")
+        generated = torch.stack(images).cuda()
     model = DetailNet().cuda().to(memory_format=torch.channels_last)
+    if args.init:
+        model.load_state_dict(torch.load(args.init, weights_only=True))
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     critic = discriminator().cuda().to(memory_format=torch.channels_last)
     opt = torch.optim.AdamW(model.parameters(), lr=0.0002, betas=(0.9, 0.99))
@@ -66,9 +81,17 @@ def main():
         # Small blurs span the softer edges encountered in generated images.
         if step % 3 == 0:
             x = x.lerp(F.avg_pool2d(x, 3, 1, 1, count_include_pad=False), 0.4)
-        pred = model(x)
+        if generated is not None:
+            sample = generated[torch.randint(len(generated), (16,), device="cuda")].float() / 255
+            if step % 2:
+                sample = sample.flip((-1,))
+            batch = model(torch.cat((x, sample)))
+            pred, unpaired = batch.split((len(x), len(sample)))
+        else:
+            pred = model(x)
+            batch = pred
         critic.requires_grad_(True)
-        dloss = F.relu(1 - critic(target)).mean() + F.relu(1 + critic(pred.detach())).mean()
+        dloss = F.relu(1 - critic(target)).mean() + F.relu(1 + critic(batch.detach())).mean()
         dopt.zero_grad(set_to_none=True)
         dloss.backward()
         dopt.step()
@@ -77,6 +100,9 @@ def main():
         edge = sum(F.l1_loss(a, b) for a, b in zip(gradients(pred), gradients(target))) / 2
         weight = min(1., step / 1000) * 0.012
         loss = pixel + 0.5 * edge - weight * critic(pred).mean()
+        if generated is not None:
+            coarse = F.l1_loss(F.avg_pool2d(unpaired, 8), F.avg_pool2d(sample, 8))
+            loss = loss + 0.8 * coarse + 0.15 * F.l1_loss(unpaired, sample) - 0.025 * critic(unpaired).mean()
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
@@ -90,11 +116,11 @@ def main():
                            refined_l1=F.l1_loss(improved, gt).item(), seconds=time.perf_counter()-start)
             rows.append(row)
             print(row, flush=True)
-            with Path("experiments/detail.csv").open("w", newline="") as f:
+            with Path(f"experiments/{tag}.csv").open("w", newline="") as f:
                 writer = csv.DictWriter(f, fieldnames=row)
                 writer.writeheader()
                 writer.writerows(rows)
-            torch.save({k:v.cpu().half() for k,v in ema.state_dict().items()}, f"_runs/detail_{step}.pt")
+            torch.save({k:v.cpu().half() for k,v in ema.state_dict().items()}, f"_runs/{tag}_{step}.pt")
 
 
 if __name__ == "__main__":

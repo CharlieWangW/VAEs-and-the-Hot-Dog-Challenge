@@ -11,10 +11,28 @@ import torch
 from detail import DetailNet
 from generate import integrate, layout_velocity
 from models import UNet
+from pose import estimate_pose, transform_pose
+from pyramid import PyramidFlow
 from vae_skeleton import VAE, vae_loss
 
 
 class Models(unittest.TestCase):
+    def test_pose_roundtrip(self):
+        x = torch.rand(4, 3, 112, 112)
+        pose = torch.arange(4)
+        torch.testing.assert_close(transform_pose(transform_pose(x, pose), pose, inverse=True), x)
+        canonical = transform_pose(x, estimate_pose(x))
+        torch.testing.assert_close(estimate_pose(canonical), torch.zeros(4, dtype=torch.long))
+
+    def test_pyramid_velocity(self):
+        net = PyramidFlow(32, 4)
+        z = torch.randn(3, 4, 28, 28)
+        t = torch.tensor([0., 0.5, 1.])
+        out = net(z, t, torch.tensor([1, 2, 4]))
+        torch.testing.assert_close(out, torch.stack((-z[0], torch.zeros_like(z[1]), z[2])))
+        out.square().mean().backward()
+        self.assertTrue(net.out[-1].weight.grad.isfinite().all())
+
     def test_layout_guidance(self):
         z = torch.randn(2, 4, 14, 14)
         t = torch.rand(2)

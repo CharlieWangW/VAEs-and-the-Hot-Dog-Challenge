@@ -48,7 +48,7 @@ def loss(net, x, labels, classes, n, rng):
     noise = torch.randn(data.shape, device=device, generator=rng)
     labels = labels[idx].masked_fill(torch.rand(n, device=device, generator=rng) < 0.12, classes)
     noisy = data.lerp(noise, t[:, None, None, None])
-    with torch.autocast("cuda", dtype=torch.bfloat16):
+    with torch.autocast("cuda", dtype=torch.bfloat16, enabled=torch.cuda.is_bf16_supported()):
         prediction = net(noisy, t, labels)
     return F.mse_loss(prediction.float(), noise - data)
 
