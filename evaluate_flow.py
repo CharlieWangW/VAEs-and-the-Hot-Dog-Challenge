@@ -23,6 +23,7 @@ def main():
     p.add_argument("--n", type=int, default=1024)
     p.add_argument("--weak", type=Path)
     p.add_argument("--guidance", type=float)
+    p.add_argument("--churn", type=float)
     args = p.parse_args()
     detector = get_classifier("cuda")
     decoder = Decoder().cuda().eval()
@@ -40,6 +41,13 @@ def main():
             net = guided_velocity(net, load_velocity(weak, "cuda"), strength)
             tag += f"_guide{weak['step']}_{strength:g}"
             out = Path(f"experiments/{tag}_comparisons.csv")
+        churn = ck.get("churn", 0.) if args.churn is None else args.churn
+        if ck.get("global_context"):
+            tag += "_context"
+        if churn:
+            tag += f"_churn{churn:g}"
+        if ck.get("global_context") or churn:
+            out = Path(f"experiments/{tag}_comparisons.csv")
         for solver in args.solvers:
             for steps in args.steps:
                 rng = torch.Generator(device="cuda").manual_seed(381)
@@ -48,7 +56,7 @@ def main():
                 for offset in range(0, args.n, 32):
                     n = min(32, args.n-offset)
                     noise = torch.randn(n, 4, 14, 14, device="cuda", generator=rng)
-                    z = integrate(net, noise, steps, solver)
+                    z = integrate(net, noise, steps, solver, churn, generator=rng)
                     x = decoder(z * ck["std"] + ck["mean"]).clamp(0, 1)
                     x = (x * 255 + 0.5).floor().div(255)
                     if offset == 0:

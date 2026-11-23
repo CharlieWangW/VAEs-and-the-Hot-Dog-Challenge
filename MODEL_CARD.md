@@ -23,7 +23,7 @@ Longer training improved both local metrics. The larger attention variant underp
 
 ![Training and held-out velocity losses](figures/flow_training.png)
 
-With weights fixed, intermediate re-noising at strengths 1 and 3 raised the local public metric to 0.0870 and 0.0933. Local CLIP distances fell to 274.83 and 253.74. All three runs used seed 381 and 1,024 unfiltered images. The original deterministic 20k submissions received 2.1/25 (plain) and 4.8/25 (guided) on LabTS.
+With weights fixed, intermediate re-noising at strengths 1 and 3 raised the local public metric to 0.0870 and 0.0933. Local CLIP distances fell to 274.83 and 253.74. All three runs used seed 381 and 1,024 unfiltered images. LabTS awarded the strength-3 sampler (`ba3fcbc8`) 14.2/25 with a 0.0933 classifier metric, 1.0000 diversity and CMMD 2.857. The original deterministic 20k submissions received 2.1/25 (plain) and 4.8/25 (guided) on LabTS.
 
 ![First sixteen stochastic flow samples](figures/stochastic_flow.png)
 

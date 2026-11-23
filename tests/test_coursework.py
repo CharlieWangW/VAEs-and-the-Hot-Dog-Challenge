@@ -37,6 +37,22 @@ class Models(unittest.TestCase):
             result = integrate(lambda z, t: noise - data, noise, 5, solver)
             torch.testing.assert_close(result, data, atol=1e-6, rtol=1e-5)
 
+    def test_stochastic_transport(self):
+        target = torch.randn(3, 4, 14, 14)
+        def exact_velocity(z, t):
+            return (z - target) / t[:, None, None, None]
+        noise = torch.randn_like(target)
+        for strength in (1., 3.):
+            samples = integrate(exact_velocity, noise, 12, "euler", churn=strength)
+            torch.testing.assert_close(samples, target)
+
+    def test_context_initialisation(self):
+        base = UNet(base=8, td=16)
+        extended = UNet(base=8, td=16, global_context=True)
+        extended.load_state_dict(base.state_dict(), strict=False)
+        noise, t = torch.randn(2, 4, 14, 14), torch.rand(2)
+        torch.testing.assert_close(base(noise, t), extended(noise, t))
+
     def test_multiscale_velocity(self):
         model = UNet(base=8, td=16, multiscale=True)
         for n in (1, 3):
