@@ -142,11 +142,11 @@ def main():
             images = decoder(z * std + mean).clamp(0, 1)
             if images.shape[-1] != 112:
                 images = F.interpolate(images, (112, 112), mode="bilinear", align_corners=False, antialias=True)
-            if detail is not None:
-                images = detail(images).clamp(0, 1)
             if pose_counts is not None:
                 poses = torch.multinomial(pose_counts[labels], 1).flatten()
                 images = transform_pose(images, poses, inverse=True)
+            if detail is not None:
+                images = detail(images).clamp(0, 1)
         else:
             z = torch.randn(count, model.latent_dim, device=device)
             images = F.interpolate((model.decode(z) + 1) / 2, size=112, mode="bilinear", align_corners=False)
