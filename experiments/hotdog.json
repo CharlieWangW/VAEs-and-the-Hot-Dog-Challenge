@@ -1,0 +1,15 @@
+{
+  "stage": "hotdog",
+  "epochs": 40,
+  "batch": 256,
+  "seed": 38,
+  "channels": 3,
+  "latent_dim": 10,
+  "parameters": 165975,
+  "seconds": 6.857896100002108,
+  "peak_mib": 181.6865234375,
+  "gpu": "NVIDIA GeForce RTX 4060",
+  "train": 9000,
+  "test": 1000,
+  "zero_or_one_fraction": 0.0019892477430403233
+}

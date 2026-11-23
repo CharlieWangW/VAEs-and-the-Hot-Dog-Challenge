@@ -1,56 +1,24 @@
-# Model card: Part 1, your own VAE
+# Two-stage convolutional VAE
 
-One page, marked by a human. This is the Part 1 report and the filename is not
-negotiable: it is fetched from your marked commit by exact name and rendered
-into the PDF your marker reads. `report_part1.md` is not collected and the
-marker sees an empty section.
+Two stride-2 convolutions (32 and 64 channels) reduce a 28×28 input to 7×7 features. Linear heads predict a diagonal Gaussian mean and log variance. Training samples a differentiable latent using standard normal noise. A linear projection and two transposed convolutions decode it. Both stages use Adam at 0.002, batch 256 and seed 38. Beta rises linearly from zero to one over the first 4 and 13 epoch intervals respectively.
 
-Blurry blobs on the hot-dog stage are the **correct** result. Marks come from
-understanding the failure, not from avoiding it. The staff reference scores
-0.00 / 25 on the leaderboard.
+| Stage | Train / test | Latent | Parameters | Epochs | Train + evaluation time | Peak allocated GPU memory | Final test NLL / KL per image |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| MNIST | 60,000 / 10,000 | 32 | 370,945 | 12 | 12.92 s | 276 MiB | 45.35 / 36.42 |
+| Hot dogs | 9,000 / 1,000 | 10 | 165,975 | 40 | 6.86 s | 182 MiB | 4674.88 / 48.74 |
 
-## Architecture and parameter count
+Timings cover epoch loops on a local NVIDIA RTX 4060. On the first 1,024 training images, 81.60% of MNIST intensities and 0.20% of resized RGB hot-dog intensities were exactly black or white. MNIST is thresholded at 128/255 and uses a Bernoulli likelihood with logits. RGB uses a Gaussian with fixed standard deviation 0.2 and a tanh mean in [−1,1]. Both losses sum over pixels and average over examples. Gaussian NLL omits its additive constant.
 
-Encoder, reparameterisation, decoder. State the parameter count and show it is
-**under 1 million** (print it, do not estimate).
+| Evidence | MNIST | Hot dogs |
+|---|---|---|
+| Raw intensities | ![](figures/mnist_hist.png) | ![](figures/hotdog_hist.png) |
+| Training and held-out objectives | ![](figures/mnist_curves.png) | ![](figures/hotdog_curves.png) |
+| Input above posterior-mean reconstruction | ![](figures/mnist_recon.png) | ![](figures/hotdog_recon.png) |
+| Standard normal prior | ![](figures/mnist_prior.png) | ![](figures/hotdog_prior.png) |
+| Linear interpolation between posterior means | ![](figures/mnist_interp.png) | ![](figures/hotdog_interp.png) |
 
-## Likelihood choice, for each stage, and why
+![MNIST posterior means coloured by test label](figures/mnist_tsne.png)
 
-Not "the reconstruction loss". Say what you assumed about the data and what that
-implies: Bernoulli for MNIST, Gaussian for hot dogs, and what you had to change
-about normalisation and the output activation to match. Refer to a histogram of
-your own pixel values.
+The MNIST prior produces several legible 3s, 6s and 9s alongside broken strokes. Hot-dog samples preserve broad orange centres and grey backgrounds but lose bun edges and toppings. Downsampling removes texture before training. The ten-dimensional bottleneck and squared pixel error favour averaging ambiguous details. The positive held-out KL shows the encoder still conveys information. Challenge generation bilinearly enlarges 28×28 prior samples to 112×112.
 
-## Training, both stages
-
-Beta and any annealing schedule, optimiser, learning rate, epochs, and the
-**actual** wall-clock time and which GPU. If you hit posterior collapse, say so
-and show the two loss terms separately.
-
-## Figures
-
-Committed under `figures/` and referenced from this file, so they are rendered
-into the marker's PDF:
-
-- loss curves, the two terms plotted separately
-- reconstructions beside their inputs
-- samples from the prior
-- an interpolation between two encoded images
-- the MNIST t-SNE, coloured by digit class
-
-A figure you generated but did not commit appears in the marker's PDF as
-"not found in the repository at this commit".
-
-## Leaderboard entry
-
-`figures/leaderboard.png`, that exact path: a screenshot of **your Part 1 row**,
-showing that commit's hash and its score. This is the only way your Part 1
-commit can be identified at marking time, because LabTS records only the commit
-you mark at the deadline. Leave the file in the repository.
-
-## Your analysis
-
-Why MNIST works and hot dogs do not, in your own words, referring to your own
-images. The interesting part is not that it failed but *which property of the
-model class* made it fail, and why the same network succeeded on the other
-dataset.
+**Leaderboard evidence** is pending an official LabTS run. Sources include torchvision MNIST, the supplied course dataset loader and starter skeleton. OpenAI Codex assisted with implementation, training, figure generation and writing. No pretrained weights were used in Part 1.
