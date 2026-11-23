@@ -86,6 +86,7 @@ def main():
     parser.add_argument("--early-strength", type=float, help="Additional early-model guidance for a layout model")
     parser.add_argument("--early-window", type=float, nargs=2, metavar=("LOW", "HIGH"))
     parser.add_argument("--detail", type=Path, help="Override the RGB detail network weights")
+    parser.add_argument("--detail-strength", type=float, help="Fraction of the predicted RGB correction to apply")
     parser.add_argument("--guidance", type=float, help="Override the checkpoint guidance strength")
     parser.add_argument("--churn", type=float, help="Extra noise-level steps in the middle of the trajectory")
     args = parser.parse_args()
@@ -99,6 +100,9 @@ def main():
     name = "flow.pt" if args.model == "flow" else "hotdog_vae.pt"
     ck = torch.load(args.ckpt or ROOT / "checkpoints" / name, map_location="cpu", weights_only=True)
     steps = args.steps or ck.get("sampling_steps", 24)
+    detail_strength = ck.get("detail_strength", 1.) if args.detail_strength is None else args.detail_strength
+    if not 0 <= detail_strength <= 1:
+        parser.error("Detail strength must be between zero and one")
     if args.model == "flow":
         model = load_velocity(ck, device)
         weak = ck.get("weak")
@@ -153,8 +157,11 @@ def main():
             if pose_counts is not None:
                 poses = torch.multinomial(pose_counts[labels], 1).flatten()
                 images = transform_pose(images, poses, inverse=True)
-            if detail is not None:
-                images = detail(images).clamp(0, 1)
+            if detail is not None and detail_strength:
+                refined = detail(images)
+                if detail_strength != 1:
+                    refined = images.lerp(refined, detail_strength)
+                images = refined.clamp(0, 1)
         else:
             z = torch.randn(count, model.latent_dim, device=device)
             images = F.interpolate((model.decode(z) + 1) / 2, size=112, mode="bilinear", align_corners=False)
