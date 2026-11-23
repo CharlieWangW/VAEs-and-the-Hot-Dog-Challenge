@@ -47,8 +47,16 @@ class Block(nn.Module):
 class UNet(nn.Module):
     """Predicts the velocity v_theta(z, t) for a [B,4,14,14] latent and scalar time t."""
 
-    def __init__(self, ch=4, base=128, td=256, multiscale=False):
+    def __init__(self, ch=4, base=128, td=256, multiscale=False, global_context=False):
         super().__init__()
+        self.global_context = global_context
+        if global_context:
+            width = 2 * base
+            self.token_norm = nn.LayerNorm(width)
+            self.token_position = nn.Parameter(torch.randn(1, 196, width) * 0.02)
+            self.token_mix = nn.MultiheadAttention(width, 4, batch_first=True)
+            nn.init.zeros_(self.token_mix.out_proj.weight)
+            nn.init.zeros_(self.token_mix.out_proj.bias)
         self.multiscale = multiscale
         if multiscale:
             width = base * 2
@@ -71,6 +79,11 @@ class UNet(nn.Module):
         h1 = self.d1(x0, te)
         h2 = self.d2(self.down(h1) if self.multiscale else h1, te)
         m = self.mid(h2, te)
+        if self.global_context:
+            tokens = m.flatten(2).transpose(1, 2)
+            q = self.token_norm(tokens) + self.token_position
+            mixed, _ = self.token_mix(q, q, q, need_weights=False)
+            m = m + mixed.transpose(1, 2).reshape_as(m)
         if self.multiscale:
             sequence = m.flatten(2).transpose(1, 2)
             query = self.norm(sequence) + self.position

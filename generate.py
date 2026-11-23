@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent
 
 
 def load_velocity(ck, device):
-    net = UNet(base=ck["base"], td=ck["td"], multiscale=ck.get("multiscale", False)).to(device).eval()
+    net = UNet(base=ck["base"], td=ck["td"], multiscale=ck.get("multiscale", False),
+               global_context=ck.get("global_context", False)).to(device).eval()
     net.load_state_dict(ck["model"])
     return net
 
@@ -27,9 +28,17 @@ def guided_velocity(strong, weak, strength):
     return velocity
 
 
-def integrate(net, z, steps, solver):
+def integrate(net, z, steps, solver, churn=0., generator=None):
     times = torch.linspace(1., 0., steps + 1, device=z.device)
     for t, end in zip(times[:-1], times[1:]):
+        if churn and 0.05 < t < 0.85:
+            # Move to a slightly noisier marginal, preserving the clean signal coefficient.
+            noisier = (t + churn * (t - end)).clamp(max=1.)
+            retain = (1 - noisier) / (1 - t)
+            sigma = (noisier.square() - (retain * t).square()).clamp_min(0).sqrt()
+            fresh = torch.randn(z.shape, device=z.device, dtype=z.dtype, generator=generator)
+            z = retain * z + sigma * fresh
+            t = noisier
         dt = end - t
         velocity = net(z, t.expand(len(z)))
         if solver == "heun":
@@ -52,6 +61,7 @@ def main():
     parser.add_argument("--solver", choices=["heun", "euler"], default="heun")
     parser.add_argument("--weak", type=Path)
     parser.add_argument("--guidance", type=float, help="Override the checkpoint guidance strength")
+    parser.add_argument("--churn", type=float, help="Extra noise-level steps in the middle of the trajectory")
     args = parser.parse_args()
     if args.n < 1 or args.batch < 1 or args.steps < 1:
         parser.error("n and batch must be positive")
@@ -76,11 +86,12 @@ def main():
     else:
         model = VAE(**ck["config"]).to(device).eval()
         model.load_state_dict(ck["model"])
+    churn = ck.get("churn", 0.) if args.churn is None else args.churn
     for offset in range(0, args.n, args.batch):
         count = min(args.batch, args.n - offset)
         if args.model == "flow":
             noise = torch.randn(count, 4, 14, 14, device=device)
-            z = integrate(model, noise, args.steps, args.solver)
+            z = integrate(model, noise, args.steps, args.solver, churn)
             images = decoder(z * std + mean).clamp(0, 1)
         else:
             z = torch.randn(count, model.latent_dim, device=device)

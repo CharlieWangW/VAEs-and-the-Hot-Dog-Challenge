@@ -70,10 +70,15 @@ def main():
     p.add_argument("--seed", type=int, default=38)
     p.add_argument("--resume", type=Path)
     p.add_argument("--multiscale", action="store_true")
+    p.add_argument("--context-init", type=Path, help="Add zero-initialised global attention to an existing single-scale EMA")
     args = p.parse_args()
+    if args.context_init and args.multiscale:
+        p.error("Full-resolution context requires the single-scale network")
     if args.steps < 1 or args.batch < 1 or args.base < 8 or args.base % 8:
         p.error("Use positive steps and batch size, and a positive base divisible by eight")
     tag = "multiscale" if args.multiscale else "flow"
+    if args.context_init:
+        tag = "context"
     for folder in ("_runs", "experiments", "checkpoints", "figures"):
         Path(folder).mkdir(exist_ok=True)
     torch.manual_seed(args.seed)
@@ -87,7 +92,12 @@ def main():
     std = train.std((0, 2, 3), keepdim=True)
     train = (train - mean) / std
     test = (test - mean) / std
-    net = UNet(base=args.base, td=128, multiscale=args.multiscale).cuda()
+    net = UNet(base=args.base, td=128, multiscale=args.multiscale, global_context=bool(args.context_init)).cuda()
+    if args.context_init:
+        init = torch.load(args.context_init, map_location="cpu", weights_only=True)
+        status = net.load_state_dict(init["model"], strict=False)
+        if status.unexpected_keys or any(not key.startswith("token_") for key in status.missing_keys):
+            raise ValueError("Incompatible warm-start checkpoint")
     ema = copy.deepcopy(net).eval().requires_grad_(False)
     opt = torch.optim.AdamW(net.parameters(), lr=0.0003)
     rng = torch.Generator(device="cuda").manual_seed(args.seed)
@@ -123,7 +133,7 @@ def main():
                 writer = csv.DictWriter(f, fieldnames=rows[0])
                 writer.writeheader()
                 writer.writerows(rows)
-            ck = dict(multiscale=args.multiscale, base=args.base, td=128, step=step, mean=mean.cpu(), std=std.cpu(),
+            ck = dict(global_context=bool(args.context_init), multiscale=args.multiscale, base=args.base, td=128, step=step, mean=mean.cpu(), std=std.cpu(),
                       model={k:v.cpu().half() for k,v in ema.state_dict().items()})
             torch.save(ck, f"_runs/{tag}_{step}.pt")
             state = dict(net=net.state_dict(), ema=ema.state_dict(), opt=opt.state_dict(),

@@ -20,6 +20,7 @@ from courseutils import get_classifier
 HOTDOG_CLASS = 55
 
 
+@torch.inference_mode()
 def main():
     folder = sys.argv[1] if len(sys.argv) > 1 else "out"
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -55,3 +56,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
