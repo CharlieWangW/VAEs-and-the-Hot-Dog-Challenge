@@ -89,6 +89,16 @@ python selfeval.py reproduced_samples
 
 The separate higher-resolution experiment uses `python train_pyramid.py --steps 48000`. It caches 224-pixel encodings and writes an EMA every 1,000 updates. Use `--resume` to recover from the last saved optimiser checkpoint.
 
+For the width comparison, run `python train.py --base 48 --steps 60000`, then `python train.py --base 48 --context-init _runs/flow_w48_60000.pt --steps 20000`, then `python train_layout.py --pose --init _runs/context_w48_20000.pt --steps 15000`. The corresponding sampling EMA is `_runs/pose_layout_w48_15000.pt`. Both widths used the same 32-channel early guidance model.
+
+The targeted RGB refiner uses 4,096 outputs from the 32-channel pose generator before RGB refinement. Reproduce the training data and weights with:
+
+```bash
+python generate.py --ckpt _runs/pose_layout_15000.pt --weak _runs/flow_1500.pt --guidance 0.5 --early-strength 0.5 --steps 32 --churn 4 --seed 14285 --n 4096 --out _runs/pose_refiner_train14285
+python train_detail.py --generated _runs/pose_refiner_train14285 --init _runs/detail_5000.pt --steps 10000 --run-name pose_refiner
+python package_flow.py _runs/pose_layout_w48_15000.pt _runs/reproduced_wide.pt --weak _runs/flow_1500.pt --detail _runs/pose_refiner_10000.pt --steps 32 --churn 4 --guidance 0.5 --early-strength 0.5 --early-window 0.2 0.8
+```
+
 Use `generate.py --ckpt PATH` to sample a specific checkpoint. Run `python selfeval.py samples` to evaluate saved PNGs with the supplied classifier. Experiments and figures are in `experiments/` and `figures/`. LabTS provides the official scores.
 
 ## Where to run it

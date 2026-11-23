@@ -1,5 +1,11 @@
 # Hot-dog generation with latent rectified flow
 
+**Current candidate, locally evaluated.** The default generator now uses width 48 with 60,000 base updates, 20,000 attention updates and 15,000 pose-conditioned updates. It retains the original 32-channel early model and applies its guidance only for 0.2 < t < 0.8. Layout guidance stays active throughout. A 10,000-update RGB refiner was fitted using 4,096 independently generated training images from the 32-channel pose model. The committed weights total 6,664,456 bytes. On seeds 381 and 9023 the public metrics were 0.2519 and 0.2412, local CLIP distances were 132.57 and 133.32, and both sets of 1,024 images had zero detected near-duplicates. The same wider model with the earlier refiner had lower local distances (120.49 and 120.43) but lower recognition (0.2256 and 0.2195). The candidate prioritises the stronger recognition while improving both metrics over the previous default on each seed. Official testing is pending. [Per-seed comparisons](experiments/local_width_guidance.csv)
+
+![First sixteen samples from the wider candidate](figures/wide_pose.png)
+
+**Previous official baseline (width 32).** The following official score and selected-generator description refer to the earlier checkpoint.
+
 LabTS awarded the selected commit `4b57e50ae4de` **16.0/25** on 1,024 images. Its classifier metric was 0.1985, diversity 1.0000 and CMMD 2.650. The board reported 5.4 MB and an efficiency multiplier of ×0.99. Compared with the 14.5-point attention model, recognition accounted for most of the gain. A clean clone passed all ten tests. [Official result](https://gpudojo.doc.ic.ac.uk/leaderboard/?q=4b57e50a)
 
 **Selected generator.** The default is the pose-conditioned 112-pixel flow with 32 learned layout embeddings, early-model guidance, 32 stochastic Heun steps and the unpaired RGB refiner. The flow checkpoint includes the early field, layout and orientation probabilities and refiner. The three committed weight files total 5,673,336 bytes. The normal entry point produced a public metric of 0.1984 and local CLIP distance of 144.00 on seed 381. Seed 9023 gave 0.1771 and 147.69. All 1,024 samples in each run were kept, with no detected near-duplicates.
