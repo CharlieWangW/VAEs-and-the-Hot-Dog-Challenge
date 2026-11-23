@@ -73,5 +73,3 @@ For unpaired RGB refinement, a separate noise seed produced 4,096 training input
 
 **Attribution.** The implementation uses the course starter residual blocks, dataset loader and public classifier, plus the frozen MIT-licensed TAESD encoder and decoder. CLIP ViT-B/32 was used for evaluation. Guidance adapts the early-model method of Karras et al. and a limited guidance interval. [TAESD](https://github.com/madebyollin/taesd/tree/fdbae2df989db95761f482efb8977e1182fb68d2) · [Autoguidance](https://arxiv.org/abs/2406.02507) · [Limited guidance](https://arxiv.org/abs/2404.07724) · [CLIP](https://github.com/openai/CLIP)
 
-OpenAI Codex assisted with code, experiments, analysis and documentation.
-

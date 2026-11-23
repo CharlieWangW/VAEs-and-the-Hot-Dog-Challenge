@@ -26,5 +26,3 @@ The MNIST prior produces several legible 3s, 6s and 9s alongside broken strokes.
 
 
 ![Official leaderboard row for the Part 1 VAE](figures/leaderboard.png)
-
-OpenAI Codex assisted with code, experiments, figures and documentation.
