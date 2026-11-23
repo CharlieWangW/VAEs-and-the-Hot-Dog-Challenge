@@ -7,8 +7,22 @@ from torch.nn import functional as F
 from torchvision.utils import save_image
 
 from vae_skeleton import VAE
+from models import UNet
+from tiny_autoencoder import Decoder
 
 ROOT = Path(__file__).resolve().parent
+
+
+def integrate(net, z, steps, solver):
+    times = torch.linspace(1., 0., steps + 1, device=z.device)
+    for t, end in zip(times[:-1], times[1:]):
+        dt = end - t
+        velocity = net(z, t.expand(len(z)))
+        if solver == "heun":
+            predicted = z + dt * velocity
+            velocity = (velocity + net(predicted, end.expand(len(z)))) / 2
+        z = z + dt * velocity
+    return z
 
 
 @torch.inference_mode()
@@ -18,21 +32,39 @@ def main():
     parser.add_argument("--n", type=int, default=1024)
     parser.add_argument("--batch", type=int, default=32)
     parser.add_argument("--seed", type=int, default=381)
+    parser.add_argument("--model", choices=["flow", "vae"], default="flow")
+    parser.add_argument("--ckpt", type=Path)
+    parser.add_argument("--steps", type=int, default=24)
+    parser.add_argument("--solver", choices=["heun", "euler"], default="heun")
     args = parser.parse_args()
-    if args.n < 1 or args.batch < 1:
+    if args.n < 1 or args.batch < 1 or args.steps < 1:
         parser.error("n and batch must be positive")
     args.out.mkdir(parents=True, exist_ok=True)
     if any(args.out.iterdir()):
         parser.error("Choose an empty output directory")
     torch.manual_seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    ck = torch.load(ROOT / "checkpoints/hotdog_vae.pt", map_location="cpu", weights_only=True)
-    model = VAE(**ck["config"]).to(device).eval()
+    name = "flow.pt" if args.model == "flow" else "hotdog_vae.pt"
+    ck = torch.load(args.ckpt or ROOT / "checkpoints" / name, map_location="cpu", weights_only=True)
+    if args.model == "flow":
+        model = UNet(base=ck["base"], td=ck["td"]).to(device).eval()
+        decoder = Decoder().to(device).eval()
+        decoder.load_state_dict(torch.load(ROOT / "checkpoints/taesd_decoder.pt", weights_only=True))
+        mean, std = ck["mean"].to(device), ck["std"].to(device)
+    else:
+        model = VAE(**ck["config"]).to(device).eval()
     model.load_state_dict(ck["model"])
     for offset in range(0, args.n, args.batch):
         count = min(args.batch, args.n - offset)
-        z = torch.randn(count, model.latent_dim, device=device)
-        images = F.interpolate((model.decode(z) + 1) / 2, size=112, mode="bilinear", align_corners=False)
+        if args.model == "flow":
+            noise = torch.randn(count, 4, 14, 14, device=device)
+            z = integrate(model, noise, args.steps, args.solver)
+            images = decoder(z * std + mean).clamp(0, 1)
+        else:
+            z = torch.randn(count, model.latent_dim, device=device)
+            images = F.interpolate((model.decode(z) + 1) / 2, size=112, mode="bilinear", align_corners=False)
+        if not torch.isfinite(images).all():
+            raise FloatingPointError("Nonfinite image")
         for i, image in enumerate(images.cpu()):
             save_image(image, args.out / f"{offset + i:06d}.png")
 

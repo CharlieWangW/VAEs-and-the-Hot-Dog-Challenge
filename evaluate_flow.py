@@ -1,0 +1,67 @@
+"""Evaluate fixed, unfiltered samples using the starter's public metric."""
+import argparse
+import csv
+from pathlib import Path
+import time
+
+import torch
+from torch.nn import functional as F
+from torchvision.transforms.functional import resize
+from torchvision.utils import save_image
+
+from courseutils import get_classifier
+from generate import integrate
+from models import UNet
+from tiny_autoencoder import Decoder
+
+
+@torch.inference_mode()
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--checkpoints", nargs="+", type=Path, required=True)
+    p.add_argument("--solvers", nargs="+", default=["heun"])
+    p.add_argument("--steps", nargs="+", type=int, default=[24])
+    p.add_argument("--n", type=int, default=1024)
+    args = p.parse_args()
+    detector = get_classifier("cuda")
+    decoder = Decoder().cuda().eval()
+    decoder.load_state_dict(torch.load("checkpoints/taesd_decoder.pt", weights_only=True))
+    out = Path("experiments/comparisons.csv")
+    for path in args.checkpoints:
+        ck = torch.load(path, map_location="cuda", weights_only=True)
+        net = UNet(base=ck["base"], td=ck["td"]).cuda().eval()
+        net.load_state_dict(ck["model"])
+        for solver in args.solvers:
+            for steps in args.steps:
+                rng = torch.Generator(device="cuda").manual_seed(381)
+                probs, vectors = [], []
+                start = time.perf_counter()
+                for offset in range(0, args.n, 32):
+                    n = min(32, args.n-offset)
+                    noise = torch.randn(n, 4, 14, 14, device="cuda", generator=rng)
+                    z = integrate(net, noise, steps, solver)
+                    x = decoder(z * ck["std"] + ck["mean"]).clamp(0, 1)
+                    x = (x * 255 + 0.5).floor().div(255)
+                    if offset == 0:
+                        save_image(x[:16], f"figures/flow_{ck['step']}_{solver}_{steps}.png", nrow=4)
+                    resized = resize(x, [224, 224], antialias=True)
+                    probs.append(detector.predict(resized)[1][:, 55].cpu())
+                    vectors.append(F.interpolate(resized, (16, 16)).flatten(1).cpu())
+                embeddings = F.normalize(torch.cat(vectors), dim=1)
+                similarities = embeddings @ embeddings.T
+                similarities.fill_diagonal_(-1)
+                dup = (similarities.max(1).values > 0.99).float().mean().item()
+                prob = torch.cat(probs).mean().item()
+                row = dict(train_step=ck["step"], solver=solver, steps=steps, n=args.n, seed=381,
+                           probability=prob, duplicates=dup, public_metric=prob*(1-dup),
+                           evaluation_seconds=time.perf_counter()-start)
+                print(row, flush=True)
+                with out.open("a", newline="") as f:
+                    writer = csv.DictWriter(f, fieldnames=row)
+                    if f.tell() == 0:
+                        writer.writeheader()
+                    writer.writerow(row)
+
+
+if __name__ == "__main__":
+    main()
