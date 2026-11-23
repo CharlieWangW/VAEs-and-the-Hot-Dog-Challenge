@@ -8,6 +8,7 @@ from torchvision.utils import save_image
 
 from vae_skeleton import VAE
 from models import UNet
+from detail import DetailNet
 from tiny_autoencoder import Decoder
 
 ROOT = Path(__file__).resolve().parent
@@ -15,7 +16,8 @@ ROOT = Path(__file__).resolve().parent
 
 def load_velocity(ck, device):
     net = UNet(base=ck["base"], td=ck["td"], multiscale=ck.get("multiscale", False),
-               global_context=ck.get("global_context", False)).to(device).eval()
+               global_context=ck.get("global_context", False),
+               classes=len(ck.get("layout_probabilities", []))).to(device).eval()
     net.load_state_dict(ck["model"])
     return net
 
@@ -25,6 +27,17 @@ def guided_velocity(strong, weak, strength):
     def velocity(z, t):
         prediction = strong(z, t)
         return prediction + strength * (prediction - weak(z, t))
+    return velocity
+
+
+def layout_velocity(model, labels, classes, strength, weak=None, early_strength=0.):
+    conditions = torch.cat((labels, torch.full_like(labels, classes)))
+    def velocity(z, t):
+        cond, uncond = model(torch.cat((z, z)), torch.cat((t, t)), conditions).chunk(2)
+        prediction = cond + strength * (cond - uncond)
+        if weak is not None:
+            prediction = prediction + early_strength * (uncond - weak(z, t))
+        return prediction
     return velocity
 
 
@@ -57,13 +70,15 @@ def main():
     parser.add_argument("--seed", type=int, default=381)
     parser.add_argument("--model", choices=["flow", "vae"], default="flow")
     parser.add_argument("--ckpt", type=Path)
-    parser.add_argument("--steps", type=int, default=24)
+    parser.add_argument("--steps", type=int)
     parser.add_argument("--solver", choices=["heun", "euler"], default="heun")
     parser.add_argument("--weak", type=Path)
+    parser.add_argument("--early-strength", type=float, help="Additional early-model guidance for a layout model")
+    parser.add_argument("--detail", type=Path, help="Override the RGB detail network weights")
     parser.add_argument("--guidance", type=float, help="Override the checkpoint guidance strength")
     parser.add_argument("--churn", type=float, help="Extra noise-level steps in the middle of the trajectory")
     args = parser.parse_args()
-    if args.n < 1 or args.batch < 1 or args.steps < 1:
+    if args.n < 1 or args.batch < 1 or (args.steps is not None and args.steps < 1):
         parser.error("n and batch must be positive")
     args.out.mkdir(parents=True, exist_ok=True)
     if any(args.out.iterdir()):
@@ -72,16 +87,28 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     name = "flow.pt" if args.model == "flow" else "hotdog_vae.pt"
     ck = torch.load(args.ckpt or ROOT / "checkpoints" / name, map_location="cpu", weights_only=True)
+    steps = args.steps or ck.get("sampling_steps", 24)
     if args.model == "flow":
         model = load_velocity(ck, device)
         weak = ck.get("weak")
+        probabilities = ck.get("layout_probabilities")
+        strength = ck.get("guidance", 1.) if args.guidance is None else args.guidance
         if args.weak:
             weak = torch.load(args.weak, map_location="cpu", weights_only=True)
         if weak is not None:
-            strength = ck.get("guidance", 1.) if args.guidance is None else args.guidance
-            model = guided_velocity(model, load_velocity(weak, device), strength)
+            weak = load_velocity(weak, device)
+            if probabilities is None:
+                model = guided_velocity(model, weak, strength)
+        early_strength = ck.get("early_strength", 0.5) if args.early_strength is None else args.early_strength
+        if probabilities is not None:
+            probabilities = probabilities.to(device)
         decoder = Decoder().to(device).eval()
         decoder.load_state_dict(torch.load(ROOT / "checkpoints/taesd_decoder.pt", weights_only=True))
+        detail = None
+        weights = ck.get("detail") if args.detail is None else torch.load(args.detail, weights_only=True)
+        if weights is not None:
+            detail = DetailNet().to(device).eval()
+            detail.load_state_dict(weights)
         mean, std = ck["mean"].to(device), ck["std"].to(device)
     else:
         model = VAE(**ck["config"]).to(device).eval()
@@ -91,8 +118,14 @@ def main():
         count = min(args.batch, args.n - offset)
         if args.model == "flow":
             noise = torch.randn(count, 4, 14, 14, device=device)
-            z = integrate(model, noise, args.steps, args.solver, churn)
+            velocity = model
+            if probabilities is not None:
+                labels = torch.multinomial(probabilities, count, replacement=True)
+                velocity = layout_velocity(model, labels, len(probabilities), strength, weak, early_strength)
+            z = integrate(velocity, noise, steps, args.solver, churn)
             images = decoder(z * std + mean).clamp(0, 1)
+            if detail is not None:
+                images = detail(images).clamp(0, 1)
         else:
             z = torch.randn(count, model.latent_dim, device=device)
             images = F.interpolate((model.decode(z) + 1) / 2, size=112, mode="bilinear", align_corners=False)

@@ -8,12 +8,29 @@ from pathlib import Path
 from PIL import Image
 import torch
 
-from generate import integrate
+from detail import DetailNet
+from generate import integrate, layout_velocity
 from models import UNet
 from vae_skeleton import VAE, vae_loss
 
 
 class Models(unittest.TestCase):
+    def test_layout_guidance(self):
+        z = torch.randn(2, 4, 14, 14)
+        t = torch.rand(2)
+        labels = torch.tensor([0, 1])
+        def field(z, t, labels):
+            return z + labels[:, None, None, None]
+        def weak(z, t):
+            return z
+        guided = layout_velocity(field, labels, 2, 0.5, weak, 0.25)
+        expected = z + 1.5 * labels[:, None, None, None] - 0.5
+        torch.testing.assert_close(guided(z, t), expected)
+
+    def test_detail_identity_at_initialisation(self):
+        image = torch.rand(2, 3, 112, 112)
+        torch.testing.assert_close(DetailNet()(image), image)
+
     def test_variational_objective(self):
         for channels, latent in ((1, 32), (3, 10)):
             model = VAE(channels, latent)

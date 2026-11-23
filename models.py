@@ -47,8 +47,11 @@ class Block(nn.Module):
 class UNet(nn.Module):
     """Predicts the velocity v_theta(z, t) for a [B,4,14,14] latent and scalar time t."""
 
-    def __init__(self, ch=4, base=128, td=256, multiscale=False, global_context=False):
+    def __init__(self, ch=4, base=128, td=256, multiscale=False, global_context=False, classes=0):
         super().__init__()
+        if classes:
+            self.layout = nn.Embedding(classes + 1, td)
+            nn.init.zeros_(self.layout.weight)
         self.global_context = global_context
         if global_context:
             width = 2 * base
@@ -73,8 +76,10 @@ class UNet(nn.Module):
         self.u2 = Block(base * 2 + base, base, td)
         self.out = nn.Conv2d(base, ch, 1)
 
-    def forward(self, x, t):
+    def forward(self, x, t, layout=None):
         te = self.temb(t)
+        if layout is not None:
+            te = te + self.layout(layout)
         x0 = self.inp(x)
         h1 = self.d1(x0, te)
         h2 = self.d2(self.down(h1) if self.multiscale else h1, te)
