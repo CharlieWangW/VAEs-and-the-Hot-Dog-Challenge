@@ -10,6 +10,13 @@ import torch
 import torch.nn as nn
 
 
+def unpack_weights(state):
+    return {
+        name: value[0].float() * value[1] if isinstance(value, tuple) else value
+        for name, value in state.items()
+    }
+
+
 class SinEmb(nn.Module):
     """Sinusoidal timestep embedding."""
 

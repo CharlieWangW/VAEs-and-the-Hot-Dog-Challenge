@@ -7,8 +7,8 @@ from torch.nn import functional as F
 from torchvision.utils import save_image
 
 from vae_skeleton import VAE
-from models import UNet
-from detail import DetailNet
+from models import UNet, unpack_weights
+from detail import DetailNet, ResidualDetailFlow
 from pose import transform_pose
 from pyramid import PyramidFlow
 from tiny_autoencoder import Decoder
@@ -24,7 +24,7 @@ def load_velocity(ck, device):
         net = UNet(base=ck["base"], td=ck["td"], multiscale=ck.get("multiscale", False),
                    global_context=ck.get("global_context", False), classes=classes)
     net = net.to(device).eval()
-    net.load_state_dict(ck["model"])
+    net.load_state_dict(unpack_weights(ck["model"]))
     return net
 
 
@@ -71,6 +71,14 @@ def integrate(net, z, steps, solver, churn=0., generator=None):
     return z
 
 
+def refine_residual(model, image, generator, steps):
+    coarse = F.avg_pool2d(image, 2)
+    shape = (len(image), 12, *coarse.shape[-2:])
+    noise = torch.randn(shape, device=image.device, dtype=image.dtype, generator=generator)
+    detail = integrate(lambda z, t: model(z, t, coarse), noise, steps, "heun")
+    return model.base_image(coarse) + 0.12 * F.pixel_shuffle(detail, 2)
+
+
 @torch.inference_mode()
 def main():
     parser = argparse.ArgumentParser()
@@ -86,10 +94,14 @@ def main():
     parser.add_argument("--early-strength", type=float, help="Additional early-model guidance for a layout model")
     parser.add_argument("--early-window", type=float, nargs=2, metavar=("LOW", "HIGH"))
     parser.add_argument("--detail", type=Path, help="Override the RGB detail network weights")
+    parser.add_argument("--residual-detail", type=Path, help="Override with RGB residual-flow weights")
+    parser.add_argument("--residual-steps", type=int)
     parser.add_argument("--detail-strength", type=float, help="Fraction of the predicted RGB correction to apply")
     parser.add_argument("--guidance", type=float, help="Override the checkpoint guidance strength")
     parser.add_argument("--churn", type=float, help="Extra noise-level steps in the middle of the trajectory")
     args = parser.parse_args()
+    if args.detail and args.residual_detail:
+        parser.error("Choose one RGB refiner")
     if args.n < 1 or args.batch < 1 or (args.steps is not None and args.steps < 1):
         parser.error("n and batch must be positive")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -100,6 +112,9 @@ def main():
     name = "flow.pt" if args.model == "flow" else "hotdog_vae.pt"
     ck = torch.load(args.ckpt or ROOT / "checkpoints" / name, map_location="cpu", weights_only=True)
     steps = args.steps or ck.get("sampling_steps", 24)
+    residual_steps = ck.get("residual_steps", 8) if args.residual_steps is None else args.residual_steps
+    if residual_steps < 1:
+        parser.error("Residual steps must be positive")
     detail_strength = ck.get("detail_strength", 1.) if args.detail_strength is None else args.detail_strength
     if not 0 <= detail_strength <= 1:
         parser.error("Detail strength must be between zero and one")
@@ -130,16 +145,23 @@ def main():
         if pose_counts is not None:
             pose_counts = pose_counts.to(device)
         decoder = Decoder().to(device).eval()
-        decoder.load_state_dict(torch.load(ROOT / "checkpoints/taesd_decoder.pt", weights_only=True))
+        decoder.load_state_dict(unpack_weights(torch.load(ROOT / "checkpoints/taesd_decoder.pt", weights_only=True)))
         detail = None
-        weights = ck.get("detail") if args.detail is None else torch.load(args.detail, weights_only=True)
-        if weights is not None:
-            detail = DetailNet().to(device).eval()
-            detail.load_state_dict(weights)
+        if detail_strength:
+            residual = args.residual_detail is not None or (args.detail is None and "residual_detail" in ck)
+            weights = ck.get("residual_detail" if residual else "detail")
+            override = args.residual_detail or args.detail
+            if override is not None:
+                weights = torch.load(override, weights_only=True, map_location="cpu")
+            if weights is not None:
+                detail = (ResidualDetailFlow() if residual else DetailNet()).to(device).eval()
+                detail.load_state_dict(unpack_weights(weights))
+                if residual:
+                    detail_rng = torch.Generator(device=device).manual_seed((args.seed + 1) % (2**64))
         mean, std = ck["mean"].to(device), ck["std"].to(device)
     else:
         model = VAE(**ck["config"]).to(device).eval()
-        model.load_state_dict(ck["model"])
+        model.load_state_dict(unpack_weights(ck["model"]))
     churn = ck.get("churn", 0.) if args.churn is None else args.churn
     for offset in range(0, args.n, args.batch):
         count = min(args.batch, args.n - offset)
@@ -157,8 +179,9 @@ def main():
             if pose_counts is not None:
                 poses = torch.multinomial(pose_counts[labels], 1).flatten()
                 images = transform_pose(images, poses, inverse=True)
-            if detail is not None and detail_strength:
-                refined = detail(images)
+            if detail is not None:
+                refined = (refine_residual(detail, images, detail_rng, residual_steps)
+                           if residual else detail(images))
                 if detail_strength != 1:
                     refined = images.lerp(refined, detail_strength)
                 images = refined.clamp(0, 1)

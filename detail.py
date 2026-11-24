@@ -3,6 +3,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from models import Block, SinEmb
+
 
 class DetailNet(nn.Module):
     def __init__(self, width=32):
@@ -24,3 +26,30 @@ class DetailNet(nn.Module):
             h = h + 0.5 * block(h)
         h = F.leaky_relu(F.pixel_shuffle(self.up(h), 2) + stem, 0.1)
         return image + F.pixel_shuffle(self.out(h), 2)
+
+
+class ResidualDetailFlow(nn.Module):
+    """Predict a velocity for the RGB residual of a 2× upsampled condition."""
+
+    def __init__(self):
+        super().__init__()
+        self.time = nn.Sequential(SinEmb(64), nn.Linear(64, 128), nn.SiLU(), nn.Linear(128, 128))
+        self.stem = nn.Conv2d(15, 32, 3, padding=1)
+        self.down = nn.Conv2d(32, 48, 4, stride=2, padding=1)
+        self.blocks = nn.ModuleList([Block(48, 48, 128) for _ in range(3)])
+        self.up = nn.Conv2d(48, 128, 3, padding=1)
+        self.fine = Block(32, 32, 128)
+        self.out = nn.Conv2d(32, 12, 3, padding=1)
+
+    def forward(self, residual, t, coarse):
+        time = self.time(1000 * t)
+        skip = F.silu(self.stem(torch.cat((residual, 2 * coarse - 1), dim=1)))
+        h = self.down(skip)
+        for block in self.blocks:
+            h = block(h, time)
+        h = F.pixel_shuffle(self.up(h), 2) + skip
+        return self.out(self.fine(h, time))
+
+    @staticmethod
+    def base_image(coarse):
+        return F.interpolate(coarse, scale_factor=2, mode="bilinear", align_corners=False)

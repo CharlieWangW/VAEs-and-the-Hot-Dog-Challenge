@@ -11,6 +11,7 @@ from torchvision.utils import save_image
 
 from courseutils import get_classifier
 from generate import guided_velocity, integrate, load_velocity
+from models import unpack_weights
 from tiny_autoencoder import Decoder
 
 
@@ -28,7 +29,7 @@ def main():
     Path("experiments").mkdir(exist_ok=True)
     detector = get_classifier("cuda")
     decoder = Decoder().cuda().eval()
-    decoder.load_state_dict(torch.load("checkpoints/taesd_decoder.pt", weights_only=True))
+    decoder.load_state_dict(unpack_weights(torch.load("checkpoints/taesd_decoder.pt", weights_only=True)))
     for path in args.checkpoints:
         ck = torch.load(path, map_location="cuda", weights_only=True)
         net = load_velocity(ck, "cuda")

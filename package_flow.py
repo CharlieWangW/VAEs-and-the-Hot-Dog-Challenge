@@ -5,6 +5,19 @@ from pathlib import Path
 import torch
 
 
+def quantize_weights(state):
+    packed = {}
+    for name, weight in state.items():
+        if (isinstance(weight, torch.Tensor) and weight.is_floating_point()
+                and weight.ndim >= 2 and weight.numel() >= 256):
+            weight = weight.float()
+            dims = tuple(range(1, weight.ndim))
+            scale = (weight.abs().amax(dim=dims, keepdim=True) / 127).clamp_min(1e-12)
+            weight = ((weight / scale).round().clamp(-127, 127).to(torch.int8), scale)
+        packed[name] = weight
+    return packed
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("source", type=Path)
@@ -17,18 +30,39 @@ def main():
     p.add_argument("--early-window", type=float, nargs=2, metavar=("LOW", "HIGH"))
     p.add_argument("--churn", type=float)
     p.add_argument("--steps", type=int)
+    p.add_argument("--int8", action="store_true", help="Store large weights as per-output-channel INT8")
+    p.add_argument("--residual-detail", type=Path, help="Replace the RGB refiner with trained residual-flow weights")
+    p.add_argument("--residual-steps", type=int)
     args = p.parse_args()
+    if args.detail and args.residual_detail:
+        p.error("Choose one RGB refiner")
     ck = torch.load(args.source, weights_only=True, map_location="cpu")
     for name in ("weak", "detail"):
         path = getattr(args, name)
         if path is not None:
             ck[name] = torch.load(path, weights_only=True, map_location="cpu")
+    if args.detail:
+        ck.pop("residual_detail", None)
+    if args.residual_detail:
+        ck["residual_detail"] = torch.load(args.residual_detail, weights_only=True, map_location="cpu")
+        ck.pop("detail", None)
     for option, key in (("guidance", "guidance"), ("early_strength", "early_strength"),
                         ("detail_strength", "detail_strength"),
+                        ("residual_steps", "residual_steps"),
                         ("early_window", "early_window"), ("churn", "churn"), ("steps", "sampling_steps")):
         value = getattr(args, option)
         if value is not None:
             ck[key] = value
+    if args.int8:
+        if "model" not in ck:
+            ck = quantize_weights(ck)
+        else:
+            ck["model"] = quantize_weights(ck["model"])
+            if "weak" in ck:
+                ck["weak"]["model"] = quantize_weights(ck["weak"]["model"])
+            for name in ("detail", "residual_detail"):
+                if name in ck:
+                    ck[name] = quantize_weights(ck[name])
     temp = args.output.with_suffix(".tmp")
     torch.save(ck, temp)
     temp.replace(args.output)

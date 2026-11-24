@@ -13,7 +13,7 @@ from torchvision import transforms
 from torchvision.utils import save_image
 
 from courseutils import get_dataset
-from models import UNet
+from models import UNet, unpack_weights
 from tiny_autoencoder import Encoder, Decoder
 
 REV = "fdbae2df989db95761f482efb8977e1182fb68d2"
@@ -34,7 +34,7 @@ def cache_latents():
             hash_prefix="15bc6128f0ac51c673d3427216082ebfa62402ffc89763af74edfe259b32d49d")
     encoder.load_state_dict(torch.load(weights, weights_only=True))
     decoder = Decoder().eval().cuda()
-    decoder.load_state_dict(torch.load(ROOT / "checkpoints/taesd_decoder.pt", weights_only=True))
+    decoder.load_state_dict(unpack_weights(torch.load(ROOT / "checkpoints/taesd_decoder.pt", weights_only=True)))
     transform = transforms.Compose([transforms.Resize((112, 112)), transforms.ToTensor()])
     result = {}
     for split in ("train", "test"):
@@ -97,7 +97,7 @@ def main():
     net = UNet(base=args.base, td=128, multiscale=args.multiscale, global_context=bool(args.context_init)).cuda()
     if args.context_init:
         init = torch.load(args.context_init, map_location="cpu", weights_only=True)
-        status = net.load_state_dict(init["model"], strict=False)
+        status = net.load_state_dict(unpack_weights(init["model"]), strict=False)
         if status.unexpected_keys or any(not key.startswith("token_") for key in status.missing_keys):
             raise ValueError("Incompatible warm-start checkpoint")
     ema = copy.deepcopy(net).eval().requires_grad_(False)

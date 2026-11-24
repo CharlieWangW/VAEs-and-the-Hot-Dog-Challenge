@@ -11,7 +11,7 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader
 from torchvision import transforms
 
-from models import UNet
+from models import UNet, unpack_weights
 from courseutils import get_dataset
 from pose import estimate_pose, transform_pose
 from tiny_autoencoder import Encoder
@@ -122,7 +122,7 @@ def main():
     ):
         raise ValueError("Recomputed layout counts differ from the initial checkpoint")
     model = UNet(base=ck["base"], td=ck["td"], global_context=True, classes=args.classes).cuda()
-    status = model.load_state_dict(ck["model"], strict=args.finetune)
+    status = model.load_state_dict(unpack_weights(ck["model"]), strict=args.finetune)
     if not args.finetune and (status.missing_keys != ["layout.weight"] or status.unexpected_keys):
         raise ValueError("Initialise from the unconditional full-resolution attention network")
     ema = copy.deepcopy(model).eval().requires_grad_(False)
