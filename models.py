@@ -125,7 +125,12 @@ class UNet(nn.Module):
         m = self.mid(h2, te)
         if self.global_context:
             tokens = m.flatten(2).transpose(1, 2)
-            q = self.token_norm(tokens) + self.token_position
+            position = self.token_position
+            if m.shape[-2:] != (14, 14):
+                grid = position.transpose(1, 2).reshape(1, -1, 14, 14)
+                grid = nn.functional.interpolate(grid, size=m.shape[-2:], mode="bilinear", align_corners=False)
+                position = grid.flatten(2).transpose(1, 2)
+            q = self.token_norm(tokens) + position
             mixed, _ = self.token_mix(q, q, q, need_weights=False)
             m = m + mixed.transpose(1, 2).reshape_as(m)
         if self.multiscale:

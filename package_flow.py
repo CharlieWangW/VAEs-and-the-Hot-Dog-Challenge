@@ -44,6 +44,8 @@ def main():
         states = [ck["model"]]
         for path in args.average_with:
             other = torch.load(path, weights_only=True, map_location="cpu")
+            if other.get("latent_side", 14) != ck.get("latent_side", 14):
+                p.error("Cannot average checkpoints trained at different resolutions")
             if other.get("time_scale", 1) != ck.get("time_scale", 1):
                 p.error("Cannot average checkpoints with different time scales")
             for key in ("base", "td", "global_context", "mean", "std", "layout_probabilities", "pose_counts"):
