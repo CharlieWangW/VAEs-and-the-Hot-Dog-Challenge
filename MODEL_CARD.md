@@ -25,21 +25,7 @@ Each setting generated 1,024 images per seed with zero detected near-duplicates.
 | **0.90** | **32** | **4** | **0.2457** | **126.80** |
 | 1.00 | 48 | 6 | 0.2401 | 138.69 |
 
-The default applies 90% of the predicted correction.
-
-**Fine-tuning and layout guidance.** Starting from the same width-48 pose EMA, each fine-tuning run used 8,000 additional updates, AdamW at 0.00008, layout embedding learning rate 0.0002, batch size 64 and seed 112. The first run kept a uniform time distribution and took 225.1 seconds on the local RTX 4060. The second drew time from the sigmoid of a zero-mean Gaussian with standard deviation 1.3 and took 181.8 seconds. Both used uniform time for held-out loss evaluation, yielding 1.0066 and 1.0072 respectively.
-
-| Change from the 90% refiner baseline | Classifier, seeds 381 / 9023 ↑ | Local CLIP distance, seeds 381 / 9023 ↓ |
-|---|---:|---:|
-| Baseline | 0.2508 / 0.2405 | 126.51 / 127.08 |
-| Layout guidance 0.75 | 0.2425 / — | 125.02 / — |
-| Early-model guidance 0.65 | 0.2458 / — | 140.21 / — |
-| Layout guidance 0.25 | 0.2508 / 0.2472 | 123.61 / 126.46 |
-| Uniform-time fine-tuning | 0.2510 / 0.2412 | 121.20 / 126.01 |
-| Logit-normal fine-tuning | 0.2605 / 0.2386 | 122.18 / 125.92 |
-| **Logit-normal fine-tuning and layout guidance 0.25** | **0.2625 / 0.2427** | **122.02 / 126.69** |
-
-Each seed produces 1,024 images with zero detected near-duplicates. The default uses the combined setting, which improved both local metrics on both seeds over the 90% refiner baseline. Layout guidance 0.25 alone had a higher recognition score on seed 9023. The current setting awaits an official score.
+The default applies 90% of the predicted correction. It improves local distribution matching while retaining nearly all of the full refiner's recognition score and the same parameter count. The current setting awaits an official score.
 
 ![First sixteen samples from the wider candidate with 90 percent refinement](figures/wide_pose.png)
 
