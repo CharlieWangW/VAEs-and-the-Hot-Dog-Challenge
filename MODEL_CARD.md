@@ -1,6 +1,6 @@
 # Part 2 · Hot-dog generation
 
-This commit samples a 64-channel flow selected at 75,000 updates. The previous 48-channel model at `dff91fafbf92` scored **19.0/25** on LabTS. On 1,024 samples, the classifier metric was **0.3189**, diversity was **1.0000**, CMMD was **1.750** and the efficiency multiplier was **×1.00**. [Official result](https://gpudojo.doc.ic.ac.uk/leaderboard/?q=dff91fa)
+The 64-channel flow selected at 75,000 updates scored **19.3/25** on LabTS at `50300bb`. The previous 48-channel model at `dff91fafbf92` scored **19.0/25** on LabTS. On 1,024 samples, the classifier metric was **0.3189**, diversity was **1.0000**, CMMD was **1.750** and the efficiency multiplier was **×1.00**. [Official result](https://gpudojo.doc.ic.ac.uk/leaderboard/?q=dff91fa)
 
 ## Method and data
 
@@ -31,10 +31,12 @@ Local comparisons use 1,024 samples per seed (381 and 9023). The table reports t
 | 90,000 updates, 45% RGB correction | 0.2388 | 102.01 | — |
 | Width 48, 90,000 updates, chroma filter | 0.3134 | 117.75 | 19.0 |
 | Width 64, 60,000 updates, same filter | 0.3067 | 115.79 | — |
-| **Width 64, 75,000 updates, same filter** | **0.3153** | **113.86** | — |
+| **Width 64, 75,000 updates, same filter** | **0.3153** | **113.86** | **19.3** |
 | Width 64, 90,000 updates, same filter | 0.3023 | 112.44 | — |
 
 At width 48, chroma filtering raised the official score from 17.7 to 19.0. At width 64, 75,000 updates gave the highest mean classifier score while reducing local CLIP distance relative to the width-48 baseline. On a third seed (2137), the selected checkpoint raised the classifier metric from 0.2930 to 0.2983 and reduced local distance from 119.71 to 116.37.
+
+The 70k and 80k checkpoints scored 0.3150/115.35 and 0.3094/115.87 (classifier/distance). Averaging the 70k, 75k and 80k velocity EMAs before quantisation gave 0.3035/116.63. A separate refiner experiment used 4,096 unrefined outputs from the packed 75k generator (seed 14285). Starting from the same paired 5k refiner, 2.5k, 5k and 10k further updates gave 0.2683/121.67, 0.2789/120.70 and 0.3060/125.03. Those updates took 6.8 minutes in total on the RTX 4060. The original 75k generator and refiner led all six alternatives on both two-seed means.
 
 ![First sixteen samples from the width-64 setting, seed 381, in generation order](figures/wide_pose.png)
 
