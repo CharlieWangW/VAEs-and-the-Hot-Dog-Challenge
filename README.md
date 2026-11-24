@@ -125,6 +125,8 @@ This uses seed 112, batch size 64 and constant AdamW learning rates of 0.0002 fo
 python package_flow.py _runs/scratch_w64_75000.pt _runs/reproduced_scratch.pt --weak _runs/flow_1500.pt --detail _runs/pose_refiner_10000.pt --detail-strength 0.9 --detail-chroma-smooth 1 --steps 32 --churn 4 --guidance 0.25 --early-strength 0.5 --early-window 0.2 0.8 --int8
 ```
 
+For the resolution comparison, run `python train_layout.py --init _runs/scratch_w64_75000.pt --pose --finetune --time-sampling logit-normal --bf16 --resolution 160 --steps 12000 --run-name paired_res160`. For the matched control, use `--resolution 112 --run-name paired_res112`. Package the 6k and 12k snapshots with the same weak model, refiner and sampling settings as above.
+
 Use `generate.py --ckpt PATH` to sample a specific checkpoint. Run `python selfeval.py samples` to evaluate saved PNGs with the supplied classifier. Training and evaluation scripts write their logs to the local `experiments/` directory. LabTS provides the official scores.
 
 ## Where to run it

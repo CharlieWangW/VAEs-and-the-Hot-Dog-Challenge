@@ -14,7 +14,7 @@ The RGB refiner first learned from paired training images and TAESD reconstructi
 
 Generation draws fresh Gaussian noise and a layout from its training frequency. It integrates the velocity field from noise to data in 32 Heun steps, with layout guidance 0.25, early-model guidance 0.5 for `0.2 < t < 0.8`, and churn 4 for `0.05 < t < 0.85`. After decoding, the sampler restores an orientation drawn from the layout's observed pose frequencies. It applies 90% of the refiner's RGB correction and smooths its chroma with a 3×3 binomial filter.
 
-On a local RTX 4060, the main run reached the selected 75k EMA in **24.9 minutes** and finished 90k updates in **30.4 minutes**, with **313 MiB** peak PyTorch-allocated memory. The two refiner stages took 3.5 and 11.1 minutes. Recorded Part 2 training loops across experiments totalled approximately 4.69 hours, excluding data preparation, sampling and evaluation. Large weight tensors use per-output-channel INT8 storage. The committed weights total 4,464,616 bytes. Run `python generate.py --out samples --n 1024` to generate 112×112 RGB PNGs. [Training and packaging commands](README.md#reproduce-the-coursework)
+On a local RTX 4060, the main run reached the selected 75k EMA in **24.9 minutes** and finished 90k updates in **30.4 minutes**, with **313 MiB** peak PyTorch-allocated memory. The two refiner stages took 3.5 and 11.1 minutes. Recorded Part 2 training loops across experiments totalled approximately 4.96 hours, excluding data preparation, sampling and evaluation. Large weight tensors use per-output-channel INT8 storage. The committed weights total 4,464,616 bytes. Run `python generate.py --out samples --n 1024` to generate 112×112 RGB PNGs. [Training and packaging commands](README.md#reproduce-the-coursework)
 
 ## Results and limitations
 
@@ -30,6 +30,8 @@ Local results average two seeds (381 and 9023), each with 1,024 samples. The cla
 | Width 64, 75k, time embedding scaled by 100 | 0.3100 | 111.02 | 19.0 |
 
 Chroma filtering produced the largest official gain in this comparison (+1.3 points). At width 64, training past 75k reduced local recognition. Scaling the time embedding lowered local CLIP distance on all three seeds tested, including a fresh seed (7619), yet cost 0.3 points on LabTS. This limits how confidently the local distance can rank close candidates.
+
+Starting from the selected 75k EMA, a further 12k updates at 112 pixels gave 0.3087 classifier / 111.97 local distance. Matched training at 160 pixels with the original layout labels and interpolated position embeddings gave 0.2828 / 88.86 after decoding and resizing to 112. A fresh seed (31417) gave 0.3066 / 109.17 at 112 and 0.2847 / 92.13 at 160. Both continuations fell below the selected model on mean recognition.
 
 ![First 16 consecutive samples from the selected model, seed 381](figures/wide_pose.png)
 
