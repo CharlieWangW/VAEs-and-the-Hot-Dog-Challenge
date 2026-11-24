@@ -1,6 +1,6 @@
 # Part 2 · Hot-dog generation
 
-The chroma-filtered model at `dff91fafbf92` scored **19.0/25** on LabTS. On 1,024 samples, the classifier metric was **0.3189**, diversity was **1.0000**, CMMD was **1.750** and the efficiency multiplier was **×1.00**. [Official result](https://gpudojo.doc.ic.ac.uk/leaderboard/?q=dff91fa)
+This commit samples a 64-channel flow selected at 75,000 updates. The previous 48-channel model at `dff91fafbf92` scored **19.0/25** on LabTS. On 1,024 samples, the classifier metric was **0.3189**, diversity was **1.0000**, CMMD was **1.750** and the efficiency multiplier was **×1.00**. [Official result](https://gpudojo.doc.ic.ac.uk/leaderboard/?q=dff91fa)
 
 ## Method and data
 
@@ -8,7 +8,7 @@ The model learns rectified flow in frozen TAESD latents. TAESD was chosen for it
 
 ## Training
 
-The width-48 residual velocity network has four-head attention over all 196 latent positions. It was randomly initialised with layout conditioning active from the first update. Given data latent `x`, standard Gaussian noise `e` and `t = sigmoid(1.3 × N(0, 1))`, it predicts `e − x` from `(1 − t)x + te` with mean squared error. Layout labels are dropped on 15% of examples for classifier-free guidance. AdamW uses batch 64, seed 112 and constant learning rates of 0.0002 for the network and 0.003 for the layout embedding. Training uses BF16 autocast and an FP32 EMA. On a local RTX 4060, the selected 90,000-step EMA took 27.5 minutes. The full 123,000-step experiment took 38.1 minutes and peaked at 244 MiB of PyTorch-allocated memory.
+The width-64 residual velocity network has four-head attention over all 196 latent positions. It was randomly initialised with layout conditioning active from the first update. Given data latent `x`, standard Gaussian noise `e` and `t = sigmoid(1.3 × N(0, 1))`, it predicts `e − x` from `(1 − t)x + te` with mean squared error. Layout labels are dropped on 15% of examples for classifier-free guidance. AdamW uses batch 64, seed 112 and constant learning rates of 0.0002 for the network and 0.003 for the layout embedding. Training uses BF16 autocast and an FP32 EMA. On a local RTX 4060, the selected 75,000-step EMA took 24.9 minutes. The full 90,000-step experiment took 30.4 minutes and peaked at 313 MiB of PyTorch-allocated memory.
 
 The RGB refiner trained on paired images and frozen-decoder reconstructions for 5,000 updates, then on those pairs plus 4,096 outputs from the earlier 32-channel pose model for 10,000 updates. Its losses use pixel and gradient L1, a learned patch discriminator and low-frequency consistency on generated inputs. The stages took 3.5 and 11.1 minutes on the same GPU. AdamW learning rates were 0.0002 for the refiner and 0.00015 for the discriminator. Batches contain 24 pairs and, in the second stage, 16 generated inputs.
 
@@ -16,7 +16,7 @@ The RGB refiner trained on paired images and frozen-decoder reconstructions for 
 
 Sample the layout from training frequencies and integrate fresh Gaussian noise to data in 32 Heun steps. Layout guidance has strength 0.25. An early 1,500-step model contributes guidance at strength 0.5 for `0.2 < t < 0.8`. Intermediate Gaussian refresh uses churn 4 at `0.05 < t < 0.85`. Decode after undoing standardisation, restore an orientation drawn from the class-specific training counts, and apply 90% of the RGB correction. A 3×3 binomial filter smooths the correction's chroma while preserving its luminance before clipping.
 
-The shipped weights total 3,751,899 bytes. Large tensors use symmetric per-channel INT8 storage and are restored to floating point at load time. A clean committed snapshot generated 1,024 RGB PNGs at 112×112 with `python generate.py --out samples --n 1024`. [Training and packaging commands](README.md#reproduce-the-coursework)
+The shipped weights total 4,464,616 bytes. Large tensors use symmetric per-channel INT8 storage and are restored to floating point at load time. A clean committed snapshot generated 1,024 RGB PNGs at 112×112 with `python generate.py --out samples --n 1024`. [Training and packaging commands](README.md#reproduce-the-coursework)
 
 ## Evaluation and limitations
 
@@ -29,13 +29,16 @@ Local comparisons use 1,024 samples per seed (381 and 9023). The table reports t
 | From scratch, 90,000 updates | 0.2775 | 116.00 | 17.7 |
 | From scratch, 123,000 updates | 0.2722 | 117.68 | — |
 | 90,000 updates, 45% RGB correction | 0.2388 | 102.01 | — |
-| **90,000 updates, chroma-filtered correction** | **0.3134** | **117.75** | **19.0** |
+| Width 48, 90,000 updates, chroma filter | 0.3134 | 117.75 | 19.0 |
+| Width 64, 60,000 updates, same filter | 0.3067 | 115.79 | — |
+| **Width 64, 75,000 updates, same filter** | **0.3153** | **113.86** | — |
+| Width 64, 90,000 updates, same filter | 0.3023 | 112.44 | — |
 
-The 90,000-step checkpoint led the from-scratch runs on both mean local metrics. At equal update counts the from-scratch and staged results still combine differences in training schedules and precision. Chroma filtering improved recognition on both seeds, and official CMMD improved from 2.328 to 1.750 despite a small local distance increase.
+At width 48, chroma filtering raised the official score from 17.7 to 19.0. At width 64, 75,000 updates gave the highest mean classifier score while reducing local CLIP distance relative to the width-48 baseline. On a third seed (2137), the selected checkpoint raised the classifier metric from 0.2930 to 0.2983 and reduced local distance from 119.71 to 116.37.
 
-![First sixteen samples from the submitted setting, seed 381, in generation order](figures/wide_pose.png)
+![First sixteen samples from the width-64 setting, seed 381, in generation order](figures/wide_pose.png)
 
-The third image of the second row still shows patterned toppings across three parallel sausages. The first image of the last row has a broad green filling with little internal structure. The RGB filter reduced mean adjacent-pixel chroma variation from 6.34 to 5.12 in 8-bit channel units. Repeated arrangements and fused toppings remain visible.
+The third image of the second row still shows patterned toppings across three parallel sausages. The first image of the last row has a broad green filling with little internal structure. The top-right image depicts two bare sausages. Widening the network still leaves some buns and toppings poorly defined.
 
 ## Sources
 
