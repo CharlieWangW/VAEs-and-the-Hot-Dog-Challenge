@@ -93,8 +93,12 @@ def loss(model, data, labels, count, batch, rng, time_sampling="uniform", spatia
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--init", type=Path, required=True)
+    initialization = p.add_mutually_exclusive_group(required=True)
+    initialization.add_argument("--init", type=Path)
+    initialization.add_argument("--from-scratch", action="store_true", help="Randomly initialise the layout-conditioned flow")
     p.add_argument("--steps", type=int, default=20000)
+    p.add_argument("--resume", type=Path, help="Resume an interrupted from-scratch run")
+    p.add_argument("--bf16", action="store_true", help="Use bfloat16 autocast for the from-scratch training pass")
     p.add_argument("--classes", type=int, default=32)
     p.add_argument("--pose", action="store_true")
     p.add_argument("--finetune", action="store_true", help="Continue a trained layout EMA with a fresh optimiser")
@@ -108,12 +112,26 @@ def main():
         p.error("Use letters, digits and underscores for the run name")
     if args.spatial and not (args.finetune and args.pose):
         p.error("Spatial conditioning requires fine-tuning a pose checkpoint")
+    if args.from_scratch and args.finetune:
+        p.error("Fine-tuning requires initial model weights")
+    if (args.resume or args.bf16) and not args.from_scratch:
+        p.error("--resume and --bf16 apply to from-scratch training")
+    if args.bf16 and not torch.cuda.is_bf16_supported(including_emulation=False):
+        p.error("The training GPU must support native bfloat16")
     for folder in ("_runs", "experiments"):
         Path(folder).mkdir(exist_ok=True)
     torch.manual_seed(112)
+    torch.set_num_threads(4)
     rng = torch.Generator(device="cuda").manual_seed(112)
     torch.backends.cudnn.allow_tf32 = True
-    ck = torch.load(args.init, weights_only=True, map_location="cpu")
+    if args.from_scratch:
+        reference = cache_latents()["train"].cuda().float()
+        ck = dict(base=48, td=128, global_context=True,
+                  mean=reference.mean((0, 2, 3), keepdim=True).cpu(),
+                  std=reference.std((0, 2, 3), keepdim=True).cpu())
+        del reference
+    else:
+        ck = torch.load(args.init, weights_only=True, map_location="cpu")
     if args.finetune and (
         len(ck.get("layout_probabilities", [])) != args.classes
         or ("pose_counts" in ck) != args.pose
@@ -124,6 +142,8 @@ def main():
         tag += f"_w{ck['base']}"
     if args.finetune:
         tag += "_ft"
+    if args.from_scratch:
+        tag += "_scratch"
     if args.time_sampling != "uniform":
         tag += "_logit"
     if args.spatial:
@@ -144,14 +164,19 @@ def main():
         raise ValueError("Recomputed layout counts differ from the initial checkpoint")
     model = UNet(base=ck["base"], td=ck["td"], global_context=True, classes=args.classes,
                  spatial=args.spatial).cuda()
-    status = model.load_state_dict(unpack_weights(ck["model"]), strict=False)
-    expected = ["spatial_in.weight"] if args.spatial else ([] if args.finetune else ["layout.weight"])
-    if status.missing_keys != expected or status.unexpected_keys:
-        raise ValueError("Initial checkpoint does not match the requested layout model")
+    if args.from_scratch:
+        if args.bf16:
+            model = model.to(memory_format=torch.channels_last)
+    else:
+        status = model.load_state_dict(unpack_weights(ck["model"]), strict=False)
+        expected = ["spatial_in.weight"] if args.spatial else ([] if args.finetune else ["layout.weight"])
+        if status.missing_keys != expected or status.unexpected_keys:
+            raise ValueError("Initial checkpoint does not match the requested layout model")
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     body = [v for k, v in model.named_parameters() if k != "layout.weight"]
     lr, layout_lr = (0.00008, 0.0002) if args.finetune else (0.0002, 0.003)
-    opt = torch.optim.AdamW([{"params": body}, {"params": model.layout.parameters(), "lr": layout_lr}], lr=lr)
+    opt = torch.optim.AdamW([{"params": body}, {"params": model.layout.parameters(), "lr": layout_lr}],
+                            lr=lr, fused=args.bf16)
     train_spatial = test_spatial = prior = prior_ema = None
     if args.spatial:
         coarse_train, coarse_test = (F.adaptive_avg_pool2d(x, 4) for x in (train, test))
@@ -161,9 +186,25 @@ def main():
         prior_ema = copy.deepcopy(prior).eval().requires_grad_(False)
         opt.add_param_group({"params": prior.parameters(), "lr": 0.0005})
     rows = []
+    first, previous = 0, 0.
+    settings = [args.pose, args.classes, args.time_sampling, args.bf16]
+    if args.resume:
+        state = torch.load(args.resume, map_location="cpu", weights_only=True)
+        if (state["settings"] != settings or not torch.equal(state["probabilities"], probabilities)
+                or (args.pose and not torch.equal(state["pose_counts"], pose_counts))):
+            raise ValueError("Resume with matching preprocessing and training settings")
+        first, previous, rows = state["step"], state["seconds"], state["rows"]
+        if first >= args.steps:
+            p.error("Resume with a larger target step count")
+        model.load_state_dict(state["model"])
+        ema.load_state_dict(state["ema"])
+        opt.load_state_dict(state["optimizer"])
+        rng.set_state(state["rng"])
+        del state
     start = time.perf_counter()
-    for step in range(1, args.steps + 1):
-        error = loss(model, train, labels, args.classes, 64, rng, args.time_sampling, train_spatial, prior)
+    for step in range(first + 1, args.steps + 1):
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=args.bf16):
+            error = loss(model, train, labels, args.classes, 64, rng, args.time_sampling, train_spatial, prior)
         opt.zero_grad(set_to_none=True)
         error.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True)
@@ -179,7 +220,7 @@ def main():
                     loss(ema, test, val_labels, args.classes, 64, vrng, spatial=test_spatial, prior=prior_ema)
                     for _ in range(8)
                 ]).mean().item()
-            elapsed = time.perf_counter() - start
+            elapsed = previous + time.perf_counter() - start
             rows.append(dict(step=step, loss=error.item(), validation=val, seconds=elapsed))
             print(rows[-1], flush=True)
             with Path(f"experiments/{tag}.csv").open("w", newline="") as f:
@@ -194,8 +235,20 @@ def main():
             if prior_ema is not None:
                 out["spatial_prior"] = {k: v.cpu().half() for k, v in prior_ema.state_dict().items()}
                 out["spatial_scale"] = scale.cpu()
-            torch.save(out, f"_runs/{tag}_{step}.pt")
+            output = Path(f"_runs/{tag}_{step}.pt")
+            torch.save(out, output.with_suffix(".tmp"))
+            output.with_suffix(".tmp").replace(output)
+            if args.from_scratch and (step % 5000 == 0 or step == args.steps):
+                state = dict(step=step, seconds=elapsed, rows=rows, model=model.state_dict(),
+                             ema=ema.state_dict(), optimizer=opt.state_dict(), rng=rng.get_state(),
+                             settings=settings, probabilities=probabilities)
+                if args.pose:
+                    state["pose_counts"] = pose_counts
+                resume = Path(f"_runs/{tag}_resume.pt")
+                torch.save(state, resume.with_suffix(".tmp"))
+                resume.with_suffix(".tmp").replace(resume)
     info = dict(seed=112, steps=args.steps, time_sampling=args.time_sampling, finetune=args.finetune,
+                from_scratch=args.from_scratch, bf16=args.bf16, base=ck["base"],
                 cluster_sizes=sizes.tolist(), seconds=elapsed,
                 gpu=torch.cuda.get_device_name(), peak_mib=torch.cuda.max_memory_allocated() / 2**20)
     Path(f"experiments/{tag}.json").write_text(json.dumps(info, indent=2))
