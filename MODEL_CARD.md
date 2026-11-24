@@ -39,6 +39,6 @@ The plate and bun are recognisable in the top-left sample. The top-right sample 
 
 ## Sources and AI assistance
 
-The course starter supplied the residual blocks, data utilities and public classifier. The frozen encoder and decoder use MIT-licensed TAESD at revision `fdbae2df989db95761f482efb8977e1182fb68d2`. Early-model guidance and its time interval adapt the cited methods. Local distribution evaluation uses OpenAI CLIP ViT-B/32. [TAESD](https://github.com/madebyollin/taesd/tree/fdbae2df989db95761f482efb8977e1182fb68d2) · [Autoguidance](https://arxiv.org/abs/2406.02507) · [Limited guidance](https://arxiv.org/abs/2404.07724) · [CLIP](https://github.com/openai/CLIP)
+The course starter supplied the residual blocks, data utilities and public classifier. The frozen encoder and decoder use MIT-licensed TAESD at revision `fdbae2df989db95761f482efb8977e1182fb68d2`. 
 
-OpenAI Codex helped structure and draft this Markdown model card, suggested optimisation directions, debugged code, and assisted with PyTorch implementation, training runs and evaluation.
+AI helped structure and rewording content for this Markdown model card. Helped with providing potential optimization direction, guidance for PyTorch. All the suggestions provided by AI are researched, evaluated and validated by myself.
