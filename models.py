@@ -78,8 +78,10 @@ class SpatialPrior(nn.Module):
 class UNet(nn.Module):
     """Predicts the velocity v_theta(z, t) for a [B,4,14,14] latent and scalar time t."""
 
-    def __init__(self, ch=4, base=128, td=256, multiscale=False, global_context=False, classes=0, spatial=False):
+    def __init__(self, ch=4, base=128, td=256, multiscale=False, global_context=False, classes=0,
+                 spatial=False, time_scale=1):
         super().__init__()
+        self.time_scale = time_scale
         if classes:
             self.layout = nn.Embedding(classes + 1, td)
             nn.init.zeros_(self.layout.weight)
@@ -111,7 +113,7 @@ class UNet(nn.Module):
             nn.init.zeros_(self.spatial_in.weight)
 
     def forward(self, x, t, layout=None, spatial=None):
-        te = self.temb(t)
+        te = self.temb(t if self.time_scale == 1 else t * self.time_scale)
         if layout is not None:
             te = te + self.layout(layout)
         x0 = self.inp(x)

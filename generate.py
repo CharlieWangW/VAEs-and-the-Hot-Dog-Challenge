@@ -23,7 +23,7 @@ def load_velocity(ck, device):
     else:
         net = UNet(base=ck["base"], td=ck["td"], multiscale=ck.get("multiscale", False),
                    global_context=ck.get("global_context", False), classes=classes,
-                   spatial="spatial_prior" in ck)
+                   spatial="spatial_prior" in ck, time_scale=ck.get("time_scale", 1))
     net = net.to(device).eval()
     net.load_state_dict(unpack_weights(ck["model"]))
     return net

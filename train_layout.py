@@ -100,6 +100,7 @@ def main():
     p.add_argument("--resume", type=Path, help="Resume an interrupted from-scratch run")
     p.add_argument("--bf16", action="store_true", help="Use bfloat16 autocast for the from-scratch training pass")
     p.add_argument("--base", type=int, help="Channel width for from-scratch training (default: 48)")
+    p.add_argument("--time-scale", type=int, help="Multiplier for the sinusoidal time embedding (default: 1)")
     p.add_argument("--classes", type=int, default=32)
     p.add_argument("--pose", action="store_true")
     p.add_argument("--finetune", action="store_true", help="Continue a trained layout EMA with a fresh optimiser")
@@ -109,6 +110,8 @@ def main():
     args = p.parse_args()
     if args.steps < 1:
         p.error("Steps must be positive")
+    if args.time_scale is not None and (args.time_scale < 1 or not args.from_scratch):
+        p.error("--time-scale requires --from-scratch and a positive integer")
     if args.base is not None and (not args.from_scratch or args.base < 8 or args.base % 8):
         p.error("--base requires --from-scratch and a positive multiple of eight")
     if args.run_name and not args.run_name.replace("_", "").isalnum():
@@ -129,7 +132,7 @@ def main():
     torch.backends.cudnn.allow_tf32 = True
     if args.from_scratch:
         reference = cache_latents()["train"].cuda().float()
-        ck = dict(base=args.base or 48, td=128, global_context=True,
+        ck = dict(base=args.base or 48, td=128, global_context=True, time_scale=args.time_scale or 1,
                   mean=reference.mean((0, 2, 3), keepdim=True).cpu(),
                   std=reference.std((0, 2, 3), keepdim=True).cpu())
         del reference
@@ -149,6 +152,9 @@ def main():
         tag += "_scratch"
     if args.time_sampling != "uniform":
         tag += "_logit"
+    time_scale = ck.get("time_scale", 1)
+    if time_scale != 1:
+        tag += f"_t{time_scale}"
     if args.spatial:
         tag += "_spatial"
     tag = args.run_name or tag
@@ -166,7 +172,7 @@ def main():
     ):
         raise ValueError("Recomputed layout counts differ from the initial checkpoint")
     model = UNet(base=ck["base"], td=ck["td"], global_context=True, classes=args.classes,
-                 spatial=args.spatial).cuda()
+                 spatial=args.spatial, time_scale=time_scale).cuda()
     if args.from_scratch:
         if args.bf16:
             model = model.to(memory_format=torch.channels_last)
@@ -193,6 +199,8 @@ def main():
     settings = [args.pose, args.classes, args.time_sampling, args.bf16]
     if args.resume:
         state = torch.load(args.resume, map_location="cpu", weights_only=True)
+        if state.get("time_scale", 1) != time_scale:
+            p.error("Resume with the time scale used to create the checkpoint")
         if state["model"]["inp.weight"].shape[0] != ck["base"]:
             p.error("Resume with the channel width used to create the checkpoint")
         if (state["settings"] != settings or not torch.equal(state["probabilities"], probabilities)
@@ -233,7 +241,7 @@ def main():
                 w.writeheader()
                 w.writerows(rows)
             out = {k: ck[k] for k in ("base", "td", "global_context", "mean", "std")}
-            out.update(step=step, layout_probabilities=probabilities, guidance=1., churn=3.,
+            out.update(step=step, time_scale=time_scale, layout_probabilities=probabilities, guidance=1., churn=3.,
                        model={k: v.cpu().half() for k, v in ema.state_dict().items()})
             if args.pose:
                 out["pose_counts"] = pose_counts
@@ -246,13 +254,13 @@ def main():
             if args.from_scratch and (step % 5000 == 0 or step == args.steps):
                 state = dict(step=step, seconds=elapsed, rows=rows, model=model.state_dict(),
                              ema=ema.state_dict(), optimizer=opt.state_dict(), rng=rng.get_state(),
-                             settings=settings, probabilities=probabilities)
+                             settings=settings, probabilities=probabilities, time_scale=time_scale)
                 if args.pose:
                     state["pose_counts"] = pose_counts
                 resume = Path(f"_runs/{tag}_resume.pt")
                 torch.save(state, resume.with_suffix(".tmp"))
                 resume.with_suffix(".tmp").replace(resume)
-    info = dict(seed=112, steps=args.steps, time_sampling=args.time_sampling, finetune=args.finetune,
+    info = dict(seed=112, steps=args.steps, time_sampling=args.time_sampling, time_scale=time_scale, finetune=args.finetune,
                 from_scratch=args.from_scratch, bf16=args.bf16, base=ck["base"],
                 cluster_sizes=sizes.tolist(), seconds=elapsed,
                 gpu=torch.cuda.get_device_name(), peak_mib=torch.cuda.max_memory_allocated() / 2**20)
