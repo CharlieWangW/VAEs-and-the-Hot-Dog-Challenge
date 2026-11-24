@@ -8,7 +8,7 @@ from torchvision.utils import save_image
 
 from vae_skeleton import VAE
 from models import SpatialPrior, UNet, unpack_weights
-from detail import DetailNet, ResidualDetailFlow, blend_detail
+from detail import DetailNet, LatentUpsampler, ResidualDetailFlow, blend_detail
 from pose import transform_pose
 from pyramid import PyramidFlow
 from tiny_autoencoder import Decoder
@@ -160,6 +160,12 @@ def main():
             pose_counts = pose_counts.to(device)
         decoder = Decoder().to(device).eval()
         decoder.load_state_dict(unpack_weights(torch.load(ROOT / "checkpoints/taesd_decoder.pt", weights_only=True)))
+        upsampler = None
+        if "latent_upsampler" in ck:
+            if ck.get("latent_side", 14) != 14:
+                raise ValueError("The latent upsampler requires 112-pixel flow codes")
+            upsampler = LatentUpsampler().to(device).eval()
+            upsampler.load_state_dict(unpack_weights(ck["latent_upsampler"]))
         detail = None
         if detail_strength:
             residual = args.residual_detail is not None or (args.detail is None and "residual_detail" in ck)
@@ -193,9 +199,13 @@ def main():
                 velocity = layout_velocity(model, labels, len(probabilities), strength, weak, early_strength,
                                            early_window, spatial)
             z = integrate(velocity, noise, steps, args.solver, churn)
-            images = decoder(z * std + mean).clamp(0, 1)
+            code = z * std + mean
+            mix = ck.get("latent_up_mix", 1.)
+            images = decoder(upsampler(code) if upsampler is not None else code).clamp(0, 1)
             if images.shape[-1] != 112:
                 images = F.interpolate(images, (112, 112), mode="bilinear", align_corners=False, antialias=True)
+            if upsampler is not None and mix != 1:
+                images = decoder(code).clamp(0, 1).lerp(images, mix)
             if pose_counts is not None:
                 poses = torch.multinomial(pose_counts[labels], 1).flatten()
                 images = transform_pose(images, poses, inverse=True)

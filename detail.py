@@ -20,6 +20,28 @@ def blend_detail(image, refined, strength, chroma_smooth=0.):
     return (image + strength * (luminance + chroma.lerp(smooth, chroma_smooth))).clamp(0, 1)
 
 
+class LatentUpsampler(nn.Module):
+    """Predict the 160-pixel TAESD code from the matching 112-pixel code."""
+
+    def __init__(self, width=48):
+        super().__init__()
+        self.stem = nn.Conv2d(4, width, 3, padding=1)
+        self.blocks = nn.ModuleList(nn.Sequential(
+            nn.Conv2d(width, width, 3, padding=1), nn.SiLU(),
+            nn.Conv2d(width, width, 3, padding=1)) for _ in range(3))
+        self.detail = nn.Conv2d(width, 16, 3, padding=1)
+        nn.init.zeros_(self.detail.weight)
+        nn.init.zeros_(self.detail.bias)
+
+    def forward(self, code):
+        features = self.stem(code)
+        for block in self.blocks:
+            features = features + 0.5 * block(features)
+        residual = F.pixel_shuffle(self.detail(F.silu(features)), 2)
+        residual = F.interpolate(residual, size=(20, 20), mode="bilinear", align_corners=False, antialias=True)
+        return F.interpolate(code, size=(20, 20), mode="bilinear", align_corners=False) + residual
+
+
 class DetailNet(nn.Module):
     def __init__(self, width=32):
         super().__init__()

@@ -26,6 +26,8 @@ def main():
                    help="Additional unpacked velocity EMAs from the same training run")
     p.add_argument("--weak", type=Path)
     p.add_argument("--detail", type=Path)
+    p.add_argument("--latent-upsampler", type=Path, help="Paired 112-to-160 latent adapter")
+    p.add_argument("--latent-up-mix", type=float, help="Fraction of the upsampled decode to keep")
     p.add_argument("--detail-strength", type=float)
     p.add_argument("--detail-chroma-smooth", type=float)
     p.add_argument("--guidance", type=float)
@@ -40,6 +42,16 @@ def main():
     if args.detail and args.residual_detail:
         p.error("Choose one RGB refiner")
     ck = torch.load(args.source, weights_only=True, map_location="cpu")
+    if args.latent_up_mix is not None and not 0 <= args.latent_up_mix <= 1:
+        p.error("--latent-up-mix must be between zero and one")
+    if args.latent_upsampler:
+        if ck.get("latent_side", 14) != 14:
+            p.error("Latent upsampling requires a 112-pixel flow")
+        ck["latent_upsampler"] = torch.load(args.latent_upsampler, weights_only=True, map_location="cpu")
+    if args.latent_up_mix is not None:
+        if "latent_upsampler" not in ck:
+            p.error("--latent-up-mix requires a latent upsampler")
+        ck["latent_up_mix"] = args.latent_up_mix
     if args.average_with:
         states = [ck["model"]]
         for path in args.average_with:
@@ -88,7 +100,7 @@ def main():
             ck["model"] = quantize_weights(ck["model"])
             if "weak" in ck:
                 ck["weak"]["model"] = quantize_weights(ck["weak"]["model"])
-            for name in ("detail", "residual_detail", "spatial_prior"):
+            for name in ("detail", "residual_detail", "spatial_prior", "latent_upsampler"):
                 if name in ck:
                     ck[name] = quantize_weights(ck[name])
     temp = args.output.with_suffix(".tmp")
