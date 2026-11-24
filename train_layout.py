@@ -99,6 +99,7 @@ def main():
     p.add_argument("--steps", type=int, default=20000)
     p.add_argument("--resume", type=Path, help="Resume an interrupted from-scratch run")
     p.add_argument("--bf16", action="store_true", help="Use bfloat16 autocast for the from-scratch training pass")
+    p.add_argument("--base", type=int, help="Channel width for from-scratch training (default: 48)")
     p.add_argument("--classes", type=int, default=32)
     p.add_argument("--pose", action="store_true")
     p.add_argument("--finetune", action="store_true", help="Continue a trained layout EMA with a fresh optimiser")
@@ -108,6 +109,8 @@ def main():
     args = p.parse_args()
     if args.steps < 1:
         p.error("Steps must be positive")
+    if args.base is not None and (not args.from_scratch or args.base < 8 or args.base % 8):
+        p.error("--base requires --from-scratch and a positive multiple of eight")
     if args.run_name and not args.run_name.replace("_", "").isalnum():
         p.error("Use letters, digits and underscores for the run name")
     if args.spatial and not (args.finetune and args.pose):
@@ -126,7 +129,7 @@ def main():
     torch.backends.cudnn.allow_tf32 = True
     if args.from_scratch:
         reference = cache_latents()["train"].cuda().float()
-        ck = dict(base=48, td=128, global_context=True,
+        ck = dict(base=args.base or 48, td=128, global_context=True,
                   mean=reference.mean((0, 2, 3), keepdim=True).cpu(),
                   std=reference.std((0, 2, 3), keepdim=True).cpu())
         del reference
@@ -190,6 +193,8 @@ def main():
     settings = [args.pose, args.classes, args.time_sampling, args.bf16]
     if args.resume:
         state = torch.load(args.resume, map_location="cpu", weights_only=True)
+        if state["model"]["inp.weight"].shape[0] != ck["base"]:
+            p.error("Resume with the channel width used to create the checkpoint")
         if (state["settings"] != settings or not torch.equal(state["probabilities"], probabilities)
                 or (args.pose and not torch.equal(state["pose_counts"], pose_counts))):
             raise ValueError("Resume with matching preprocessing and training settings")
