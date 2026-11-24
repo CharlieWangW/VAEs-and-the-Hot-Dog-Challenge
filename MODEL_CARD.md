@@ -1,5 +1,19 @@
 # Hot-dog generation with latent rectified flow
 
+**Matched continuation and spatial layout experiment.** Two INT8 candidates started from the same 48-channel pose EMA after its original logit-normal fine-tune. Both continued for 20,000 updates with AdamW, batch size 64, seed 112, a learning rate of 0.00008 for the velocity network and 0.0002 for the layout embedding. The control used the existing class condition and took 882.4 seconds on the local RTX 4060. The spatial experiment took 892.9 seconds. Runs overlapped on the same GPU.
+
+The spatial branch averages each training latent to a 4×4 map, standardises the four channels and learns a class-conditional flow for those maps at learning rate 0.0005. The main velocity model sees the bilinearly upsampled map through a zero-initialised convolution. Training adds Gaussian jitter with standard deviation 0.10 in standardised map space and drops the map on the unconditional branch. Both flows minimise straight-path velocity MSE. At inference the prior generates each coarse map from fresh Gaussian noise with 12 Heun steps. The main sampler then uses its usual 32 steps. No training maps are stored in the checkpoint.
+
+| Configuration | Classifier, seeds 381 / 9023 ↑ | Local CLIP distance, seeds 381 / 9023 ↓ | Total weight bytes |
+|---|---:|---:|---:|
+| Earlier INT8 baseline, `581273ae80cd` | 0.2649 / 0.2393 | 118.62 / 124.22 | 3,751,835 |
+| Spatial prior, 10,000 updates | 0.2554 / — | 136.49 / — | 3,874,190 |
+| Spatial prior, 20,000 updates | 0.2498 / 0.2532 | 128.79 / 131.29 | 3,874,190 |
+| Spatial prior, 20,000 updates and churn 1 | 0.2415 / 0.2385 | 139.35 / 138.03 | 3,874,190 |
+| **Class-only continuation, 20,000 updates** | **0.2663 / 0.2570** | **116.11 / 118.49** | **3,751,835** |
+
+The final checkpoint uses the class-only continuation. Each run retained all 1,024 images per seed, with zero detected near-duplicates. A dense coarse map may convey more information than a class label, but errors from the learned map prior also reach the main generator. The spatial branch had higher local distribution distance than the matched control on both seeds. The new default awaits an official score.
+
 **Weight storage and detail experiments.** The two preceding submitted models, `b330b11b2f5a` and `b1cf2062d862`, each received 17/25 according to the reported LabTS results. For compact storage, large weight tensors use symmetric INT8 values and FP32 scales per output channel. Biases, normalisation parameters and small tensors retain their original types. The generator restores floating-point tensors before loading the networks. The VAE checkpoint retains its original format. This measures storage efficiency with the same floating-point inference operations.
 
 The two-stage experiment conditioned a new RGB residual velocity model on a 56×56 coarse image and generated a correction at 112×112. The first-stage weights stayed fixed. Training conditions came from real images and their paired frozen-decoder reconstructions, with added blur and Gaussian noise. The model trained for 7,000 AdamW updates (batch 32, learning rate 0.00025, seed 813, 154.6 seconds on RTX 4060). Its eight-step Heun sampler produced visible coloured grain around plate rims, on the background and on the fillings. Blending 65% of the prediction into the first-stage image reduced the grain but still underperformed the earlier RGB refiner. [Cascaded generation and conditioning augmentation](https://jmlr.csail.mit.edu/papers/volume23/21-0635/21-0635.pdf)
@@ -56,7 +70,7 @@ The default applies 90% of the predicted correction.
 
 Each seed produces 1,024 images with zero detected near-duplicates. The default uses the combined setting, which improved both local metrics on both seeds over the 90% refiner baseline. Layout guidance 0.25 alone had a higher recognition score on seed 9023. The current setting awaits an official score.
 
-![First sixteen samples from the INT8 candidate with 90 percent refinement](figures/wide_pose.png)
+![First sixteen samples from the selected class-only INT8 continuation](figures/wide_pose.png)
 
 **Previous official baseline (width 32).** The following official score and selected-generator description refer to the earlier checkpoint.
 

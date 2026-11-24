@@ -104,6 +104,15 @@ python package_flow.py _runs/pose_layout_w48_ft_logit_8000.pt _runs/reproduced_f
 
 The default decoder is already packed as INT8. To reconstruct its packed weights from the earlier FP16 decoder, use `python package_flow.py PATH_TO_FP16_DECODER _runs/decoder_int8.pt --int8`. The FP16 decoder used for training and the uncompressed baseline is available at commit `b330b11b2f5a`. To reproduce the conditional two-stage experiment, run `python train_detail.py --residual-flow --steps 7000` with the FP16 decoder, then sample with `--residual-detail _runs/residual_detail_7000.pt --residual-steps 8`.
 
+For the spatial-layout experiment and the matched continuation control, use the same pose EMA before packaging:
+
+```bash
+python train_layout.py --init _runs/pose_layout_w48_ft_logit_8000.pt --pose --finetune --time-sampling logit-normal --steps 20000 --spatial
+python train_layout.py --init _runs/pose_layout_w48_ft_logit_8000.pt --pose --finetune --time-sampling logit-normal --steps 20000 --run-name spatial_control
+```
+
+Package either `_runs/pose_layout_w48_ft_logit_spatial_20000.pt` or `_runs/spatial_control_20000.pt` as the source in the previous command. The spatial checkpoint includes both stages. The committed default uses the class-only checkpoint `_runs/spatial_control_20000.pt`.
+
 Use `generate.py --ckpt PATH` to sample a specific checkpoint. Run `python selfeval.py samples` to evaluate saved PNGs with the supplied classifier. Training and evaluation scripts write their logs to the local `experiments/` directory. LabTS provides the official scores.
 
 ## Where to run it
