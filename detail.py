@@ -6,6 +6,20 @@ from torch.nn import functional as F
 from models import Block, SinEmb
 
 
+def blend_detail(image, refined, strength, chroma_smooth=0.):
+    """Soften high-frequency colour in the correction while retaining its luminance."""
+    if not chroma_smooth:
+        return (refined if strength == 1 else image.lerp(refined, strength)).clamp(0, 1)
+    correction = refined - image
+    luminance = (correction * correction.new_tensor([.2126, .7152, .0722])[None, :, None, None]).sum(
+        dim=1, keepdim=True)
+    chroma = correction - luminance
+    kernel = chroma.new_tensor([[1, 2, 1], [2, 4, 2], [1, 2, 1]]) / 16
+    smooth = F.conv2d(F.pad(chroma, (1, 1, 1, 1), mode="replicate"),
+                      kernel.expand(3, 1, 3, 3).contiguous(), groups=3)
+    return (image + strength * (luminance + chroma.lerp(smooth, chroma_smooth))).clamp(0, 1)
+
+
 class DetailNet(nn.Module):
     def __init__(self, width=32):
         super().__init__()

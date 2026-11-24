@@ -8,7 +8,7 @@ from torchvision.utils import save_image
 
 from vae_skeleton import VAE
 from models import SpatialPrior, UNet, unpack_weights
-from detail import DetailNet, ResidualDetailFlow
+from detail import DetailNet, ResidualDetailFlow, blend_detail
 from pose import transform_pose
 from pyramid import PyramidFlow
 from tiny_autoencoder import Decoder
@@ -100,6 +100,7 @@ def main():
     parser.add_argument("--residual-detail", type=Path, help="Override with RGB residual-flow weights")
     parser.add_argument("--residual-steps", type=int)
     parser.add_argument("--detail-strength", type=float, help="Fraction of the predicted RGB correction to apply")
+    parser.add_argument("--detail-chroma-smooth", type=float, help="Smooth colour changes in the RGB correction")
     parser.add_argument("--guidance", type=float, help="Override the checkpoint guidance strength")
     parser.add_argument("--churn", type=float, help="Extra noise-level steps in the middle of the trajectory")
     args = parser.parse_args()
@@ -119,8 +120,12 @@ def main():
     if residual_steps < 1:
         parser.error("Residual steps must be positive")
     detail_strength = ck.get("detail_strength", 1.) if args.detail_strength is None else args.detail_strength
+    chroma_smooth = (ck.get("detail_chroma_smooth", 0.) if args.detail_chroma_smooth is None
+                     else args.detail_chroma_smooth)
     if not 0 <= detail_strength <= 1:
         parser.error("Detail strength must be between zero and one")
+    if not 0 <= chroma_smooth <= 1:
+        parser.error("Chroma smoothing must be between zero and one")
     if args.model == "flow":
         model = load_velocity(ck, device)
         weak = ck.get("weak")
@@ -197,9 +202,7 @@ def main():
             if detail is not None:
                 refined = (refine_residual(detail, images, detail_rng, residual_steps)
                            if residual else detail(images))
-                if detail_strength != 1:
-                    refined = images.lerp(refined, detail_strength)
-                images = refined.clamp(0, 1)
+                images = blend_detail(images, refined, detail_strength, chroma_smooth)
         else:
             z = torch.randn(count, model.latent_dim, device=device)
             images = F.interpolate((model.decode(z) + 1) / 2, size=112, mode="bilinear", align_corners=False)

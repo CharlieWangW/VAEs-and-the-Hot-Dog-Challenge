@@ -25,6 +25,7 @@ def main():
     p.add_argument("--weak", type=Path)
     p.add_argument("--detail", type=Path)
     p.add_argument("--detail-strength", type=float)
+    p.add_argument("--detail-chroma-smooth", type=float)
     p.add_argument("--guidance", type=float)
     p.add_argument("--early-strength", type=float)
     p.add_argument("--early-window", type=float, nargs=2, metavar=("LOW", "HIGH"))
@@ -48,6 +49,7 @@ def main():
         ck.pop("detail", None)
     for option, key in (("guidance", "guidance"), ("early_strength", "early_strength"),
                         ("detail_strength", "detail_strength"),
+                        ("detail_chroma_smooth", "detail_chroma_smooth"),
                         ("residual_steps", "residual_steps"),
                         ("early_window", "early_window"), ("churn", "churn"), ("steps", "sampling_steps")):
         value = getattr(args, option)
