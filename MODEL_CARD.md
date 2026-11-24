@@ -1,20 +1,20 @@
 # Part 2 — Hot-dog generation
 
-The selected model is the 64-channel rectified flow from `50300bb0`. It scored **19.3/25** on LabTS. The later time-embedding experiment (`797cdb5`) scored 19.0/25. The default generator uses the weights and sampling settings from the 19.3 run.
+The selected model is the 64-channel rectified flow from `50300bb0`. It scored **19.3/25** on LabTS. The later time-embedding experiment (`797cdb5`) scored 19.0/25. This test commit samples the 160-pixel continuation of that model at 12,000 additional updates. Its official score is pending. The figure below shows the test commit.
 
 ## Data and method
 
-The course dataset contains 9,000 synthetic training images and 1,000 held-out images. Images are resized bilinearly to 112×112 RGB in [0, 1]. A warm-colour gradient heuristic estimates orientation and applies a transpose or reflection before encoding. Frozen TAESD compresses each image to a 4×14×14 latent. Its small decoder keeps the submitted weights compact, and caching the latents makes training the flow practical on one GPU. Latents are standardised using training-set channel statistics. K-means groups pooled latent means and standard deviations into 32 layout classes using the training split.
+The course dataset contains 9,000 synthetic training images and 1,000 held-out images. The initial run uses 112×112 RGB in [0, 1]. The continuation encodes bilinearly resized 160×160 training images with the same orientation assignments and layout labels. A warm-colour gradient heuristic estimates orientation and applies a transpose or reflection before encoding. Frozen TAESD compresses each image to a 4×14×14 latent at 112 pixels or a 4×20×20 latent at 160 pixels. Its small decoder keeps the submitted weights compact, and caching the latents makes training the flow practical on one GPU. Latents are standardised using training-set channel statistics. K-means groups pooled latent means and standard deviations into 32 layout classes using the training split.
 
-A randomly initialised 64-channel residual network predicts velocity, with four-head attention over the 196 latent positions. For a data latent `x`, Gaussian noise `e` and time `t = sigmoid(1.3 × N(0, 1))`, the input is `(1 − t)x + te` and the MSE target is `e − x`. The network embeds `t` directly. Layout labels are dropped for 15% of training examples. Training used seed 112, batch size 64, AdamW with constant learning rates of 0.0002 for the network and 0.003 for the layout embedding, BF16 autocast and an FP32 exponential moving average (EMA).
+A randomly initialised 64-channel residual network predicts velocity, with four-head attention over the latent grid. The 160-pixel continuation interpolates the learned 14×14 position embeddings to 20×20 and uses AdamW learning rates of 0.00008 for the network and 0.0002 for the layout embedding. For a data latent `x`, Gaussian noise `e` and time `t = sigmoid(1.3 × N(0, 1))`, the input is `(1 − t)x + te` and the MSE target is `e − x`. The network embeds `t` directly. Layout labels are dropped for 15% of training examples. Training used seed 112, batch size 64, AdamW with constant learning rates of 0.0002 for the network and 0.003 for the layout embedding, BF16 autocast and an FP32 exponential moving average (EMA).
 
 The RGB refiner first learned from paired training images and TAESD reconstructions for 5,000 updates. Another 10,000 updates mixed 24 pairs per batch with 16 unpaired outputs sampled from an earlier 32-channel generator. Pixel and gradient losses preserve paired detail. A patch discriminator encourages texture, and a pooled reconstruction loss constrains coarse changes on unpaired outputs.
 
 ## Sampling and compute
 
-Generation draws fresh Gaussian noise and a layout from its training frequency. It integrates the velocity field from noise to data in 32 Heun steps, with layout guidance 0.25, early-model guidance 0.5 for `0.2 < t < 0.8`, and churn 4 for `0.05 < t < 0.85`. After decoding, the sampler restores an orientation drawn from the layout's observed pose frequencies. It applies 90% of the refiner's RGB correction and smooths its chroma with a 3×3 binomial filter.
+Generation draws fresh Gaussian noise and a layout from its training frequency. It integrates the velocity field from noise to data in 32 Heun steps, with layout guidance 0.25, early-model guidance 0.5 for `0.2 < t < 0.8`, and churn 4 for `0.05 < t < 0.85`. The decoded 160×160 image is downsampled to 112×112 with antialiasing. The sampler then restores an orientation drawn from the layout's observed pose frequencies. It applies 90% of the refiner's RGB correction and smooths its chroma with a 3×3 binomial filter.
 
-On a local RTX 4060, the main run reached the selected 75k EMA in **24.9 minutes** and finished 90k updates in **30.4 minutes**, with **313 MiB** peak PyTorch-allocated memory. The two refiner stages took 3.5 and 11.1 minutes. Recorded Part 2 training loops across experiments totalled approximately 4.96 hours, excluding data preparation, sampling and evaluation. Large weight tensors use per-output-channel INT8 storage. The committed weights total 4,464,616 bytes. Run `python generate.py --out samples --n 1024` to generate 112×112 RGB PNGs. [Training and packaging commands](README.md#reproduce-the-coursework)
+On a local RTX 4060, the main run reached the selected 75k EMA in **24.9 minutes** and finished 90k updates in **30.4 minutes**, with **313 MiB** peak PyTorch-allocated memory. The two refiner stages took 3.5 and 11.1 minutes. Recorded Part 2 training loops across experiments totalled approximately 4.96 hours, excluding data preparation, sampling and evaluation. Large weight tensors use per-output-channel INT8 storage. The 160-pixel continuation took 9.1 minutes with a peak allocation of 862 MiB. The committed weights total 4,463,202 bytes. Run `python generate.py --out samples --n 1024` to generate 112×112 RGB PNGs. [Training and packaging commands](README.md#reproduce-the-coursework)
 
 ## Results and limitations
 
@@ -33,9 +33,9 @@ Chroma filtering produced the largest official gain in this comparison (+1.3 poi
 
 Starting from the selected 75k EMA, a further 12k updates at 112 pixels gave 0.3087 classifier / 111.97 local distance. Matched training at 160 pixels with the original layout labels and interpolated position embeddings gave 0.2828 / 88.86 after decoding and resizing to 112. A fresh seed (31417) gave 0.3066 / 109.17 at 112 and 0.2847 / 92.13 at 160. Both continuations fell below the selected model on mean recognition.
 
-![First 16 consecutive samples from the selected model, seed 381](figures/wide_pose.png)
+![First 16 consecutive samples from the 160-pixel test model, seed 381](figures/wide_pose.png)
 
-The plate and bun are recognisable in the top-left sample. The top-right sample contains two bare sausages, and the second image in row three has a repeating coloured pattern across the sausages. The grid varies in framing and plate colour, but the model sometimes misses the bun or renders toppings as regular texture.
+The third sample in the top row shows a recognisable bun on a white plate. The second shows an isolated green filling, and the third sample in row three has a regular speckled pattern. The grid varies in framing and plate colour, but the model sometimes misses the bun or renders toppings as regular texture.
 
 ## Sources and AI assistance
 
