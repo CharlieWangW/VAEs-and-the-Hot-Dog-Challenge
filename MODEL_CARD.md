@@ -1,5 +1,16 @@
 # Hot-dog generation with latent rectified flow
 
+**From-scratch layout training.** The main width-48 velocity network was randomly initialised with full-resolution attention and all 32 layout classes available from the first update. Pose processing, channel moments, class probabilities and pose counts match the staged model. The TAESD codec stayed frozen. Training used the same straight-line velocity objective, logit-normal time draws, batch 64, seed 112 and 15% label dropout. AdamW used constant learning rates of 0.0002 for the velocity network and 0.003 for the layout embedding. BF16 autocast was used for training, with FP32 parameters and EMA. The run reached 123,000 updates in 2,283.5 seconds on an RTX 4060, with 243.5 MiB peak allocated by PyTorch.
+
+| Main-model training route | Classifier, seeds 381 / 9023 ↑ | Local CLIP distance, seeds 381 / 9023 ↓ |
+|---|---:|---:|
+| Staged, 123,000 total updates, official baseline `47164e3` | 0.2663 / 0.2570 | 116.11 / 118.49 |
+| From scratch, 60,000 updates | 0.2805 / 0.2727 | 123.72 / 121.98 |
+| **From scratch, 90,000 updates** | **0.2817 / 0.2732** | **117.74 / 114.26** |
+| From scratch, 123,000 updates | 0.2812 / 0.2632 | 117.11 / 118.26 |
+
+The default uses the 90,000-step EMA, reached after 1,648.5 seconds. Every row uses the same INT8 storage, early guidance network, RGB refiner and sampler settings. All 1,024 images per seed were retained, with zero detected near-duplicates. The 90,000-step checkpoint led the two-seed averages. At 123,000 equal updates, the from-scratch route retained an average recognition advantage, while the local distribution distance was slightly higher. The comparison evaluates the training recipes as a whole, including the time schedule, learning rates and training precision. The committed weights total 3,751,899 bytes. The current checkpoint awaits an official result.
+
 **Matched continuation and spatial layout experiment.** Two INT8 candidates started from the same 48-channel pose EMA after its original logit-normal fine-tune. Both continued for 20,000 updates with AdamW, batch size 64, seed 112, a learning rate of 0.00008 for the velocity network and 0.0002 for the layout embedding. The control used the existing class condition and took 882.4 seconds on the local RTX 4060. The spatial experiment took 892.9 seconds. Runs overlapped on the same GPU.
 
 The spatial branch averages each training latent to a 4×4 map, standardises the four channels and learns a class-conditional flow for those maps at learning rate 0.0005. The main velocity model sees the bilinearly upsampled map through a zero-initialised convolution. Training adds Gaussian jitter with standard deviation 0.10 in standardised map space and drops the map on the unconditional branch. Both flows minimise straight-path velocity MSE. At inference the prior generates each coarse map from fresh Gaussian noise with 12 Heun steps. The main sampler then uses its usual 32 steps. No training maps are stored in the checkpoint.
@@ -14,7 +25,7 @@ The spatial branch averages each training latent to a 4×4 map, standardises the
 | Class-only continuation, 16,000 updates | 0.2635 / 0.2490 | 117.01 / 120.80 | 3,751,835 |
 | **Class-only continuation, 20,000 updates** | **0.2663 / 0.2570** | **116.11 / 118.49** | **3,751,835** |
 
-The final checkpoint uses the class-only continuation. Each run retained all 1,024 images per seed, with zero detected near-duplicates. A dense coarse map may convey more information than a class label, but errors from the learned map prior also reach the main generator. The spatial branch had higher local distribution distance than the matched control on both seeds. The 20,000-step EMA outperformed the 5,000- and 16,000-step snapshots on the two local sample metrics under identical sampling settings. Its submitted velocity tensors match the quantised training EMA, with the same early guide and RGB refiner as the previous INT8 checkpoint.
+The staged baseline uses the class-only continuation. Each run retained all 1,024 images per seed, with zero detected near-duplicates. A dense coarse map may convey more information than a class label, but errors from the learned map prior also reach the main generator. The spatial branch had higher local distribution distance than the matched control on both seeds. The 20,000-step EMA outperformed the 5,000- and 16,000-step snapshots on the two local sample metrics under identical sampling settings. Its submitted velocity tensors match the quantised training EMA, with the same early guide and RGB refiner as the previous INT8 checkpoint.
 
 | LabTS commit | Classifier ↑ | Official CMMD ↓ | Efficiency multiplier | Challenge mark / 25 |
 |---|---:|---:|---:|---:|
@@ -79,7 +90,7 @@ The default applies 90% of the predicted correction.
 
 Each seed produces 1,024 images with zero detected near-duplicates. This fine-tune used the combined setting, which improved both local metrics on both seeds over the 90% refiner baseline. Layout guidance 0.25 alone had a higher recognition score on seed 9023.
 
-![First sixteen samples from the selected class-only INT8 continuation](figures/wide_pose.png)
+![First sixteen samples from the selected 90,000-step from-scratch model](figures/wide_pose.png)
 
 **Previous official baseline (width 32).** The following official score and selected-generator description refer to the earlier checkpoint.
 

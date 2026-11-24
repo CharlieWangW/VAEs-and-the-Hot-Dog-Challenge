@@ -116,7 +116,7 @@ def main():
         p.error("Fine-tuning requires initial model weights")
     if (args.resume or args.bf16) and not args.from_scratch:
         p.error("--resume and --bf16 apply to from-scratch training")
-    if args.bf16 and not torch.cuda.is_bf16_supported(including_emulation=False):
+    if args.bf16 and torch.cuda.get_device_capability()[0] < 8:
         p.error("The training GPU must support native bfloat16")
     for folder in ("_runs", "experiments"):
         Path(folder).mkdir(exist_ok=True)
