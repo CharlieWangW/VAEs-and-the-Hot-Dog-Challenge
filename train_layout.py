@@ -11,7 +11,7 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader
 from torchvision import transforms
 
-from models import UNet, unpack_weights
+from models import SpatialPrior, UNet, unpack_weights
 from courseutils import get_dataset
 from pose import estimate_pose, transform_pose
 from tiny_autoencoder import Encoder
@@ -66,7 +66,7 @@ def cluster(train, test, count, rng):
     return labels, torch.cdist(validation, centres).argmin(1), torch.bincount(labels, minlength=count)
 
 
-def loss(model, data, labels, count, batch, rng, time_sampling="uniform"):
+def loss(model, data, labels, count, batch, rng, time_sampling="uniform", spatial=None, prior=None):
     options = dict(device=data.device, generator=rng)
     indices = torch.randint(len(data), (batch,), **options)
     clean = data[indices]
@@ -76,7 +76,19 @@ def loss(model, data, labels, count, batch, rng, time_sampling="uniform"):
         t = (1.3 * torch.randn(batch, **options)).sigmoid()
     else:
         t = torch.rand(batch, **options)
-    return F.mse_loss(model(clean.lerp(noise, t[:, None, None, None]), t, condition), noise - clean)
+    time = t[:, None, None, None]
+    inputs = clean.lerp(noise, time)
+    if spatial is None:
+        return F.mse_loss(model(inputs, t, condition), noise - clean)
+    layouts, scale = spatial
+    layout = layouts[indices]
+    layout_noise = torch.randn(layout.shape, **options)
+    velocity = prior(layout.lerp(layout_noise, time), t, labels[indices])
+    prior_loss = F.mse_loss(velocity, layout_noise - layout)
+    condition_map = (layout + 0.10 * torch.randn(layout.shape, **options)) * scale
+    condition_map = condition_map.masked_fill((condition == count)[:, None, None, None], 0)
+    fine_loss = F.mse_loss(model(inputs, t, condition, condition_map), noise - clean)
+    return fine_loss + prior_loss
 
 
 def main():
@@ -86,10 +98,16 @@ def main():
     p.add_argument("--classes", type=int, default=32)
     p.add_argument("--pose", action="store_true")
     p.add_argument("--finetune", action="store_true", help="Continue a trained layout EMA with a fresh optimiser")
+    p.add_argument("--spatial", action="store_true", help="Learn a coarse layout prior and spatial conditioning")
+    p.add_argument("--run-name", help="Override the output filename prefix")
     p.add_argument("--time-sampling", choices=("uniform", "logit-normal"), default="uniform")
     args = p.parse_args()
     if args.steps < 1:
         p.error("Steps must be positive")
+    if args.run_name and not args.run_name.replace("_", "").isalnum():
+        p.error("Use letters, digits and underscores for the run name")
+    if args.spatial and not (args.finetune and args.pose):
+        p.error("Spatial conditioning requires fine-tuning a pose checkpoint")
     for folder in ("_runs", "experiments"):
         Path(folder).mkdir(exist_ok=True)
     torch.manual_seed(112)
@@ -108,6 +126,9 @@ def main():
         tag += "_ft"
     if args.time_sampling != "uniform":
         tag += "_logit"
+    if args.spatial:
+        tag += "_spatial"
+    tag = args.run_name or tag
     data = pose_latents() if args.pose else cache_latents()
     mean, std = ck["mean"].cuda(), ck["std"].cuda()
     train, test = [(data[k].cuda().float() - mean) / std for k in ("train", "test")]
@@ -121,28 +142,43 @@ def main():
         or (args.pose and not torch.equal(pose_counts, ck["pose_counts"]))
     ):
         raise ValueError("Recomputed layout counts differ from the initial checkpoint")
-    model = UNet(base=ck["base"], td=ck["td"], global_context=True, classes=args.classes).cuda()
-    status = model.load_state_dict(unpack_weights(ck["model"]), strict=args.finetune)
-    if not args.finetune and (status.missing_keys != ["layout.weight"] or status.unexpected_keys):
-        raise ValueError("Initialise from the unconditional full-resolution attention network")
+    model = UNet(base=ck["base"], td=ck["td"], global_context=True, classes=args.classes,
+                 spatial=args.spatial).cuda()
+    status = model.load_state_dict(unpack_weights(ck["model"]), strict=False)
+    expected = ["spatial_in.weight"] if args.spatial else ([] if args.finetune else ["layout.weight"])
+    if status.missing_keys != expected or status.unexpected_keys:
+        raise ValueError("Initial checkpoint does not match the requested layout model")
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     body = [v for k, v in model.named_parameters() if k != "layout.weight"]
     lr, layout_lr = (0.00008, 0.0002) if args.finetune else (0.0002, 0.003)
     opt = torch.optim.AdamW([{"params": body}, {"params": model.layout.parameters(), "lr": layout_lr}], lr=lr)
+    train_spatial = test_spatial = prior = prior_ema = None
+    if args.spatial:
+        coarse_train, coarse_test = (F.adaptive_avg_pool2d(x, 4) for x in (train, test))
+        scale = coarse_train.std(dim=(0, 2, 3), keepdim=True).clamp_min(0.001)
+        train_spatial, test_spatial = ((coarse_train / scale, scale), (coarse_test / scale, scale))
+        prior = SpatialPrior(args.classes).cuda()
+        prior_ema = copy.deepcopy(prior).eval().requires_grad_(False)
+        opt.add_param_group({"params": prior.parameters(), "lr": 0.0005})
     rows = []
     start = time.perf_counter()
     for step in range(1, args.steps + 1):
-        error = loss(model, train, labels, args.classes, 64, rng, args.time_sampling)
+        error = loss(model, train, labels, args.classes, 64, rng, args.time_sampling, train_spatial, prior)
         opt.zero_grad(set_to_none=True)
         error.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True)
         opt.step()
         with torch.no_grad():
             torch._foreach_lerp_(list(ema.parameters()), list(model.parameters()), max(0.001, 1 / step))
+            if prior is not None:
+                torch._foreach_lerp_(list(prior_ema.parameters()), list(prior.parameters()), max(0.001, 1 / step))
         if step % 1000 == 0 or step == args.steps:
             with torch.no_grad():
                 vrng = torch.Generator(device="cuda").manual_seed(701)
-                val = torch.stack([loss(ema, test, val_labels, args.classes, 64, vrng) for _ in range(8)]).mean().item()
+                val = torch.stack([
+                    loss(ema, test, val_labels, args.classes, 64, vrng, spatial=test_spatial, prior=prior_ema)
+                    for _ in range(8)
+                ]).mean().item()
             elapsed = time.perf_counter() - start
             rows.append(dict(step=step, loss=error.item(), validation=val, seconds=elapsed))
             print(rows[-1], flush=True)
@@ -155,6 +191,9 @@ def main():
                        model={k: v.cpu().half() for k, v in ema.state_dict().items()})
             if args.pose:
                 out["pose_counts"] = pose_counts
+            if prior_ema is not None:
+                out["spatial_prior"] = {k: v.cpu().half() for k, v in prior_ema.state_dict().items()}
+                out["spatial_scale"] = scale.cpu()
             torch.save(out, f"_runs/{tag}_{step}.pt")
     info = dict(seed=112, steps=args.steps, time_sampling=args.time_sampling, finetune=args.finetune,
                 cluster_sizes=sizes.tolist(), seconds=elapsed,

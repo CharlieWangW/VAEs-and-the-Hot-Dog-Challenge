@@ -7,7 +7,7 @@ from torch.nn import functional as F
 from torchvision.utils import save_image
 
 from vae_skeleton import VAE
-from models import UNet, unpack_weights
+from models import SpatialPrior, UNet, unpack_weights
 from detail import DetailNet, ResidualDetailFlow
 from pose import transform_pose
 from pyramid import PyramidFlow
@@ -22,7 +22,8 @@ def load_velocity(ck, device):
         net = PyramidFlow(ck["width"], classes)
     else:
         net = UNet(base=ck["base"], td=ck["td"], multiscale=ck.get("multiscale", False),
-                   global_context=ck.get("global_context", False), classes=classes)
+                   global_context=ck.get("global_context", False), classes=classes,
+                   spatial="spatial_prior" in ck)
     net = net.to(device).eval()
     net.load_state_dict(unpack_weights(ck["model"]))
     return net
@@ -36,10 +37,12 @@ def guided_velocity(strong, weak, strength):
     return velocity
 
 
-def layout_velocity(model, labels, classes, strength, weak=None, early_strength=0., early_window=None):
+def layout_velocity(model, labels, classes, strength, weak=None, early_strength=0., early_window=None,
+                    spatial=None):
     conditions = torch.cat((labels, torch.full_like(labels, classes)))
+    spatial_args = () if spatial is None else (torch.cat((spatial, torch.zeros_like(spatial))),)
     def velocity(z, t):
-        cond, uncond = model(torch.cat((z, z)), torch.cat((t, t)), conditions).chunk(2)
+        cond, uncond = model(torch.cat((z, z)), torch.cat((t, t)), conditions, *spatial_args).chunk(2)
         prediction = cond + strength * (cond - uncond)
         if weak is not None and early_strength:
             residual = early_strength * (uncond - weak(z, t))
@@ -141,6 +144,12 @@ def main():
             parser.error("The early guidance window must satisfy 0 <= LOW < HIGH <= 1")
         if probabilities is not None:
             probabilities = probabilities.to(device)
+        spatial_prior = None
+        if "spatial_prior" in ck:
+            spatial_prior = SpatialPrior(len(probabilities)).to(device).eval()
+            spatial_prior.load_state_dict(unpack_weights(ck["spatial_prior"]))
+            spatial_scale = ck["spatial_scale"].to(device)
+            spatial_rng = torch.Generator(device=device).manual_seed((args.seed + 2) % (2**64))
         pose_counts = ck.get("pose_counts")
         if pose_counts is not None:
             pose_counts = pose_counts.to(device)
@@ -171,7 +180,13 @@ def main():
             velocity = model
             if probabilities is not None:
                 labels = torch.multinomial(probabilities, count, replacement=True)
-                velocity = layout_velocity(model, labels, len(probabilities), strength, weak, early_strength, early_window)
+                spatial = None
+                if spatial_prior is not None:
+                    coarse_noise = torch.randn(count, 4, 4, 4, device=device, generator=spatial_rng)
+                    spatial = spatial_scale * integrate(lambda z, t: spatial_prior(z, t, labels),
+                                                        coarse_noise, 12, "heun")
+                velocity = layout_velocity(model, labels, len(probabilities), strength, weak, early_strength,
+                                           early_window, spatial)
             z = integrate(velocity, noise, steps, args.solver, churn)
             images = decoder(z * std + mean).clamp(0, 1)
             if images.shape[-1] != 112:

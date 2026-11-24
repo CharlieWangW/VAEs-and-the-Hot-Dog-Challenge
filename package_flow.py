@@ -60,7 +60,7 @@ def main():
             ck["model"] = quantize_weights(ck["model"])
             if "weak" in ck:
                 ck["weak"]["model"] = quantize_weights(ck["weak"]["model"])
-            for name in ("detail", "residual_detail"):
+            for name in ("detail", "residual_detail", "spatial_prior"):
                 if name in ck:
                     ck[name] = quantize_weights(ck[name])
     temp = args.output.with_suffix(".tmp")

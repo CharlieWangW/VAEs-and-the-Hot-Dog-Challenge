@@ -51,10 +51,34 @@ class Block(nn.Module):
         return h + self.skip(x)
 
 
+class SpatialPrior(nn.Module):
+    """A small class-conditional velocity network for 4×4 latent maps."""
+
+    def __init__(self, classes):
+        super().__init__()
+        self.labels = nn.Embedding(classes, 32)
+        self.time = SinEmb(32)
+        self.inp = nn.Linear(128, 128)
+        self.blocks = nn.ModuleList([
+            nn.Sequential(nn.LayerNorm(128), nn.Linear(128, 128), nn.SiLU(), nn.Linear(128, 128))
+            for _ in range(2)
+        ])
+        self.out = nn.Linear(128, 64)
+
+    def forward(self, x, t, labels):
+        time = t.view(-1, 1, 1, 1)
+        variance = (1 - time).square() + time.square()
+        h = torch.cat(((x / variance.sqrt()).flatten(1), self.labels(labels), self.time(t * 1000)), dim=1)
+        h = torch.nn.functional.silu(self.inp(h))
+        for block in self.blocks:
+            h = h + block(h)
+        return (2 * time - 1) * x / variance + self.out(h).reshape_as(x) / variance.sqrt()
+
+
 class UNet(nn.Module):
     """Predicts the velocity v_theta(z, t) for a [B,4,14,14] latent and scalar time t."""
 
-    def __init__(self, ch=4, base=128, td=256, multiscale=False, global_context=False, classes=0):
+    def __init__(self, ch=4, base=128, td=256, multiscale=False, global_context=False, classes=0, spatial=False):
         super().__init__()
         if classes:
             self.layout = nn.Embedding(classes + 1, td)
@@ -82,12 +106,18 @@ class UNet(nn.Module):
         self.u1 = Block(base * 2 + base * 2, base * 2, td)
         self.u2 = Block(base * 2 + base, base, td)
         self.out = nn.Conv2d(base, ch, 1)
+        if spatial:
+            self.spatial_in = nn.Conv2d(4, base, 3, padding=1, bias=False)
+            nn.init.zeros_(self.spatial_in.weight)
 
-    def forward(self, x, t, layout=None):
+    def forward(self, x, t, layout=None, spatial=None):
         te = self.temb(t)
         if layout is not None:
             te = te + self.layout(layout)
         x0 = self.inp(x)
+        if spatial is not None:
+            spatial = nn.functional.interpolate(spatial, size=x.shape[-2:], mode="bilinear", align_corners=False)
+            x0 = x0 + self.spatial_in(spatial)
         h1 = self.d1(x0, te)
         h2 = self.d2(self.down(h1) if self.multiscale else h1, te)
         m = self.mid(h2, te)
