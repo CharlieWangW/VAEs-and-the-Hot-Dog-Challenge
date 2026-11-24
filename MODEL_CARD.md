@@ -10,11 +10,20 @@ The spatial branch averages each training latent to a 4×4 map, standardises the
 | Spatial prior, 10,000 updates | 0.2554 / — | 136.49 / — | 3,874,190 |
 | Spatial prior, 20,000 updates | 0.2498 / 0.2532 | 128.79 / 131.29 | 3,874,190 |
 | Spatial prior, 20,000 updates and churn 1 | 0.2415 / 0.2385 | 139.35 / 138.03 | 3,874,190 |
+| Class-only continuation, 5,000 updates | 0.2605 / 0.2480 | 118.15 / 125.60 | 3,751,835 |
+| Class-only continuation, 16,000 updates | 0.2635 / 0.2490 | 117.01 / 120.80 | 3,751,835 |
 | **Class-only continuation, 20,000 updates** | **0.2663 / 0.2570** | **116.11 / 118.49** | **3,751,835** |
 
-The final checkpoint uses the class-only continuation. Each run retained all 1,024 images per seed, with zero detected near-duplicates. A dense coarse map may convey more information than a class label, but errors from the learned map prior also reach the main generator. The spatial branch had higher local distribution distance than the matched control on both seeds. The new default awaits an official score.
+The final checkpoint uses the class-only continuation. Each run retained all 1,024 images per seed, with zero detected near-duplicates. A dense coarse map may convey more information than a class label, but errors from the learned map prior also reach the main generator. The spatial branch had higher local distribution distance than the matched control on both seeds. The 20,000-step EMA outperformed the 5,000- and 16,000-step snapshots on the two local sample metrics under identical sampling settings. Its submitted velocity tensors match the quantised training EMA, with the same early guide and RGB refiner as the previous INT8 checkpoint.
 
-**Weight storage and detail experiments.** The two preceding submitted models, `b330b11b2f5a` and `b1cf2062d862`, each received 17/25 according to the reported LabTS results. For compact storage, large weight tensors use symmetric INT8 values and FP32 scales per output channel. Biases, normalisation parameters and small tensors retain their original types. The generator restores floating-point tensors before loading the networks. The VAE checkpoint retains its original format. This measures storage efficiency with the same floating-point inference operations.
+| LabTS commit | Classifier ↑ | Official CMMD ↓ | Efficiency multiplier | Challenge mark / 25 |
+|---|---:|---:|---:|---:|
+| [Original 90% refinement, retry `d469fc7`](https://gpudojo.doc.ic.ac.uk/leaderboard/?q=d469fc7) | 0.2510 | 2.373 | ×0.99 | 17.1 |
+| [FP16 fine-tune `b330b11`](https://gpudojo.doc.ic.ac.uk/leaderboard/?q=b330b11) | 0.2623 | 2.360 | ×0.99 | 17.2 |
+| [Initial INT8 `581273a`](https://gpudojo.doc.ic.ac.uk/leaderboard/?q=581273a) | 0.2650 | 2.421 | ×1.00 | 17.3 |
+| [INT8 continuation `47164e3`](https://gpudojo.doc.ic.ac.uk/leaderboard/?q=47164e3) | 0.2666 | 2.335 | ×1.00 | 17.5 |
+
+**Weight storage and detail experiments.** For compact storage, large weight tensors use symmetric INT8 values and FP32 scales per output channel. Biases, normalisation parameters and small tensors retain their original types. The generator restores floating-point tensors before loading the networks. The VAE checkpoint retains its original format. This measures storage efficiency with the same floating-point inference operations.
 
 The two-stage experiment conditioned a new RGB residual velocity model on a 56×56 coarse image and generated a correction at 112×112. The first-stage weights stayed fixed. Training conditions came from real images and their paired frozen-decoder reconstructions, with added blur and Gaussian noise. The model trained for 7,000 AdamW updates (batch 32, learning rate 0.00025, seed 813, 154.6 seconds on RTX 4060). Its eight-step Heun sampler produced visible coloured grain around plate rims, on the background and on the fillings. Blending 65% of the prediction into the first-stage image reduced the grain but still underperformed the earlier RGB refiner. [Cascaded generation and conditioning augmentation](https://jmlr.csail.mit.edu/papers/volume23/21-0635/21-0635.pdf)
 
@@ -27,7 +36,7 @@ The two-stage experiment conditioned a new RGB residual velocity model on a 56×
 | Two-stage residual flow, 100% blend | 0.1260 / 0.1234 | 610.35 / 631.97 |
 | Two-stage residual flow, 65% blend | 0.2147 / 0.2084 | 475.52 / 492.24 |
 
-Each seed generated 1,024 samples with zero detected near-duplicates. The retrained refiner started from the paired 5,000-step checkpoint and trained for 8,000 updates (248.1 seconds) with 4,096 unrefined outputs from the INT8 width-48 generator. It was evaluated with the same INT8 first stage and 90% refinement strength. The selected INT8 setting reduced the committed weight total from 6,664,456 to 3,751,835 bytes, while its mean local recognition moved from 0.2526 to 0.2521. The lower-strength INT8 setting had a lower local CLIP distance but lost recognition on both seeds. The compact checkpoint awaits an official score.
+Each seed generated 1,024 samples with zero detected near-duplicates. The retrained refiner started from the paired 5,000-step checkpoint and trained for 8,000 updates (248.1 seconds) with 4,096 unrefined outputs from the INT8 width-48 generator. It was evaluated with the same INT8 first stage and 90% refinement strength. The selected INT8 setting reduced the committed weight total from 6,664,456 to 3,751,835 bytes, while its mean local recognition moved from 0.2526 to 0.2521. The lower-strength INT8 setting had a lower local CLIP distance but lost recognition on both seeds.
 
 **Generator training.** The model uses width 48 with 60,000 base updates, 20,000 attention updates and 15,000 pose-conditioned updates before the 8,000-step fine-tune described below. The first three stages took 1,429.5, 391.2 and 285.4 seconds on the local RTX 4060. The original 32-channel early model guides only at 0.2 < t < 0.8. Layout guidance stays active throughout. The selected RGB refiner trained for 10,000 updates in 665.9 seconds using 4,096 independently generated training images from the 32-channel pose model.
 
@@ -68,7 +77,7 @@ The default applies 90% of the predicted correction.
 | Logit-normal fine-tuning | 0.2605 / 0.2386 | 122.18 / 125.92 |
 | **Logit-normal fine-tuning and layout guidance 0.25** | **0.2625 / 0.2427** | **122.02 / 126.69** |
 
-Each seed produces 1,024 images with zero detected near-duplicates. The default uses the combined setting, which improved both local metrics on both seeds over the 90% refiner baseline. Layout guidance 0.25 alone had a higher recognition score on seed 9023. The current setting awaits an official score.
+Each seed produces 1,024 images with zero detected near-duplicates. This fine-tune used the combined setting, which improved both local metrics on both seeds over the 90% refiner baseline. Layout guidance 0.25 alone had a higher recognition score on seed 9023.
 
 ![First sixteen samples from the selected class-only INT8 continuation](figures/wide_pose.png)
 
