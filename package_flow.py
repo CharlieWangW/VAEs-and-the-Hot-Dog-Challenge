@@ -22,6 +22,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("source", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument("--average-with", type=Path, nargs="+",
+                   help="Additional unpacked velocity EMAs from the same training run")
     p.add_argument("--weak", type=Path)
     p.add_argument("--detail", type=Path)
     p.add_argument("--detail-strength", type=float)
@@ -38,6 +40,26 @@ def main():
     if args.detail and args.residual_detail:
         p.error("Choose one RGB refiner")
     ck = torch.load(args.source, weights_only=True, map_location="cpu")
+    if args.average_with:
+        states = [ck["model"]]
+        for path in args.average_with:
+            other = torch.load(path, weights_only=True, map_location="cpu")
+            for key in ("base", "td", "global_context", "mean", "std", "layout_probabilities", "pose_counts"):
+                if key in ck or key in other:
+                    if key not in ck or key not in other or not torch.equal(
+                            torch.as_tensor(ck[key]), torch.as_tensor(other[key])):
+                        p.error(f"Cannot average checkpoints with different {key}")
+            if other["model"].keys() != ck["model"].keys():
+                p.error("Cannot average different velocity architectures")
+            states.append(other["model"])
+        averaged = {}
+        for name, weight in ck["model"].items():
+            values = [state[name] for state in states]
+            if any(not isinstance(v, torch.Tensor) or not v.is_floating_point()
+                   or v.shape != weight.shape for v in values):
+                p.error("Averaging requires matching unpacked floating-point weights")
+            averaged[name] = torch.stack([v.float() for v in values]).mean(0).to(weight.dtype)
+        ck["model"] = averaged
     for name in ("weak", "detail"):
         path = getattr(args, name)
         if path is not None:
