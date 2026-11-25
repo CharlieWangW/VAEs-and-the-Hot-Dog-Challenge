@@ -19,10 +19,12 @@ Timings cover epoch loops on a local NVIDIA RTX 4060. On the first 1,024 trainin
 
 ![MNIST posterior means coloured by test label](figures/mnist_tsne.png)
 
-The MNIST prior produces several legible 3s, 6s and 9s alongside broken strokes. Hot-dog samples preserve broad orange centres and grey backgrounds but lose bun edges and toppings. Downsampling removes texture before training. The ten-dimensional bottleneck and squared pixel error favour averaging ambiguous details. The positive held-out KL shows the encoder still conveys information. Challenge generation bilinearly enlarges 28×28 prior samples to 112×112.
+On MNIST, the decoder preserves individual strokes. The interpolation changes a 7 into a 2 as the lower stroke appears. In the t-SNE plot, 0 and 1 each form a distinct cluster, while 4 and 9 overlap. Their similar strokes help explain why the encoder places some examples close together.
 
-**Official LabTS result.** Commit `0a95ee8b7143216abb682d7a117bb8971970b9fd` generated 1,024 images in 50 seconds on 23 November 2026. Mean hot-dog probability was 0.0090, diversity factor 0.0645, classifier metric 0.0006 and CMMD 6.5770. The generation challenge awarded 0.0/25. The classifier component reached the floor, giving zero combined quality despite a positive distributional score of 8.7/100. The leaderboard row is reproduced below. Sources include torchvision MNIST, the supplied course dataset loader and starter skeleton. No pretrained weights were used in Part 1.
+On hot dogs, the reconstruction often preserves the plate rim while the bun and toppings merge into an orange patch. Interpolating changes the patch and background smoothly, but the food stays indistinct. Downsampling removes texture before training, and the small latent and squared pixel error favour averaging details that the decoder cannot resolve. The KL stays above zero, so complete posterior collapse does not explain these images. Bilinear enlargement to the required 112×112 preserves the blur.
 
-
+The Part 1 VAE (`0a95ee8b7143`) scored **0.0/25** on LabTS. The classifier rarely recognised a hot dog and the diversity penalty further reduced the classifier metric to the scoring floor.
 
 ![Official leaderboard row for the Part 1 VAE](figures/leaderboard.png)
+
+Both stages were trained from scratch using the course VAE skeleton, torchvision MNIST and the supplied hot-dog dataset loader.

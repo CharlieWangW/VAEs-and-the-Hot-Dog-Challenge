@@ -1,6 +1,6 @@
 # Part 2 — Hot-dog generation
 
-The selected model is the 64-channel rectified flow from `50300bb0`. It scored **19.3/25** on LabTS. The later time-embedding experiment (`797cdb5`) scored 19.0/25. The default generator uses the weights and sampling settings from the 19.3 run.
+The default generator uses the 64-channel rectified flow from `50300bb0`, which scored **19.3/25** on LabTS. Rectified flow fits the velocity along a known path between data and noise, so the same network can generate a sample by integrating that velocity backwards.
 
 ## Data and method
 
@@ -29,11 +29,17 @@ Local results average two seeds (381 and 9023), each with 1,024 samples. The cla
 | Width 64, 90k | 0.3023 | 112.44 | — |
 | Width 64, 75k, time embedding scaled by 100 | 0.3100 | 111.02 | 19.0 |
 
-Chroma filtering produced the largest official gain in this comparison (+1.3 points). At width 64, training past 75k reduced local recognition. Scaling the time embedding lowered local CLIP distance on all three seeds tested, including a fresh seed (7619), yet cost 0.3 points on LabTS. This limits how confidently the local distance can rank close candidates.
+Filtering the colour correction produced the largest official gain in this comparison (+1.3 points). The later checkpoint lost recognition, and the scaled time embedding (`797cdb5`) lowered local CLIP distance but also lowered the LabTS score. These comparisons motivated keeping the original time embedding and the earlier checkpoint.
 
-Starting from the selected 75k EMA, a further 12k updates at 112 pixels gave 0.3087 classifier / 111.97 local distance. Matched training at 160 pixels with the original layout labels and interpolated position embeddings gave 0.2828 / 88.86 after decoding and resizing to 112. A fresh seed (31417) gave 0.3066 / 109.17 at 112 and 0.2847 / 92.13 at 160. Both continuations fell below the selected model on mean recognition.
+Three continuations started from the selected checkpoint and used the same training budget (12k updates) and RGB correction strength (90%). All outputs were scored at 112 pixels.
 
-With the generated codes fixed, the original-precision TAESD decoder gave 0.3132 classifier / 116.53 distance. Substituting the full SD decoder with the same RGB refiner gave 0.2997 / 170.28. The trained 133,408-parameter latent upsampler (8k updates, half blend) gave 0.2691 / 89.97. A separate 12k flow continuation used the frozen SD encoder's posterior mode for training and retained TAESD decoding for sampling. At 90% and 100% RGB correction it gave 0.3038 / 105.07 and 0.3087 / 109.64 respectively. On the reserved seed 6743 the full-strength variant gave 0.3216 / 108.99 versus 0.3156 / 114.03 for the selected baseline. [Frozen SD VAE weights](https://huggingface.co/stabilityai/sd-vae-ft-mse/tree/31f26fdeee1355a5c34592e401dd41e45d25a493)
+| Continuation | Local classifier ↑ | Local CLIP distance ↓ |
+|---|---:|---:|
+| TAESD encoder, 112 pixels | 0.3087 | 111.97 |
+| TAESD encoder, 160 pixels | 0.2828 | 88.86 |
+| Frozen SD encoder, 112 pixels, TAESD decoder | 0.3038 | 105.07 |
+
+Higher resolution improved distributional similarity at the cost of recognition. A fresh seed reproduced that trade-off. The SD encoder gave a smaller shift in the same direction. In a separate decoder comparison using identical generated codes, replacing TAESD with the full SD decoder worsened both local metrics.
 
 ![First 16 consecutive samples from the selected model, seed 381](figures/wide_pose.png)
 
@@ -41,6 +47,8 @@ The plate and bun are recognisable in the top-left sample. The top-right sample 
 
 ## Sources and AI assistance
 
-The course starter supplied the residual blocks, data utilities and public classifier. The frozen encoder and decoder use MIT-licensed TAESD at revision `fdbae2df989db95761f482efb8977e1182fb68d2`. 
+The course starter supplied the residual blocks, data utilities and public classifier. The frozen encoder and decoder use the MIT-licensed TAESD architecture and weights. The encoder comparison used Stability AI's frozen SD VAE. [TAESD revision](https://github.com/madebyollin/taesd/tree/fdbae2df989db95761f482efb8977e1182fb68d2) · [SD VAE weights](https://huggingface.co/stabilityai/sd-vae-ft-mse/tree/31f26fdeee1355a5c34592e401dd41e45d25a493)
+
+Early-model guidance and its time window adapt published sampling methods. Local distribution evaluation used OpenAI's pretrained CLIP ViT-B/32. [Autoguidance](https://arxiv.org/abs/2406.02507) · [Limited guidance interval](https://arxiv.org/abs/2404.07724) · [CLIP](https://github.com/openai/CLIP)
 
 AI helped structure and rewording content for this Markdown model card. Helped with providing potential optimization direction, guidance for PyTorch. All the suggestions provided by AI are researched, evaluated and validated by myself.
