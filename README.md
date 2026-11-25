@@ -127,6 +127,10 @@ python package_flow.py _runs/scratch_w64_75000.pt _runs/reproduced_scratch.pt --
 
 For the resolution comparison, run `python train_layout.py --init _runs/scratch_w64_75000.pt --pose --finetune --time-sampling logit-normal --bf16 --resolution 160 --steps 12000 --run-name paired_res160`. For the matched control, use `--resolution 112 --run-name paired_res112`. Package the 6k and 12k snapshots with the same weak model, refiner and sampling settings as above.
 
+For the paired latent upsampler, run `python train_latent_upsampler.py --steps 8000`. To test the half blend, add `--latent-upsampler _runs/latent_up_8000.pt --latent-up-mix 0.5` to the 75k packaging command.
+
+For the encoder comparison, download `config.json` and `diffusion_pytorch_model.safetensors` from the [pinned SD VAE](https://huggingface.co/stabilityai/sd-vae-ft-mse/tree/31f26fdeee1355a5c34592e401dd41e45d25a493) into `_deps/sd-vae-ft-mse-31f26fd/`. Run `python train_layout.py --init _runs/scratch_w64_75000.pt --pose --finetune --encoder sd-mse --time-sampling logit-normal --bf16 --steps 12000 --run-name sdenc112`. Substitute `_runs/sdenc112_12000.pt` as the source in the 75k packaging command. The sampler uses the committed TAESD decoder. Set `--detail-strength 1` when packaging the full-strength RGB variant.
+
 Use `generate.py --ckpt PATH` to sample a specific checkpoint. Run `python selfeval.py samples` to evaluate saved PNGs with the supplied classifier. Training and evaluation scripts write their logs to the local `experiments/` directory. LabTS provides the official scores.
 
 ## Where to run it
