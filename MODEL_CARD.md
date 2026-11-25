@@ -26,6 +26,8 @@ The submitted generator uses the EMA checkpoint at 75k updates, reached in **24.
 
 The local metrics in both tables average two sampling seeds (381 and 9023) for each checkpoint. All 1,024 images from each seed count towards both metrics. The classifier metric penalises near-duplicates. To compare the generated and held-out images, the local evaluation computes Gaussian MMD² × 1,000 between their normalised CLIP ViT-B/32 embeddings. Both the classifier and CLIP were used only for evaluation.
 
+In both tables, a dash in the LabTS column marks a configuration used only for local checkpoint or encoder comparisons. Only selected configurations were packaged for LabTS.
+
 | Configuration | Local classifier ↑ | Local CLIP distance ↓ | LabTS / 25 |
 |---|---:|---:|---:|
 | Width 48, 90k, original RGB correction | 0.2775 | 116.00 | 17.7 |
@@ -42,7 +44,7 @@ Three continuations started from the selected checkpoint and used the same train
 | Continuation | Local classifier ↑ | Local CLIP distance ↓ | LabTS / 25 |
 |---|---:|---:|---:|
 | TAESD encoder, 112 pixels | 0.3087 | 111.97 | — |
-| TAESD encoder, 160 pixels (`cdff3faa766d`) | 0.2828 | 88.86 | 19.2 |
+| TAESD encoder, 160 pixels | 0.2828 | 88.86 | 19.2 |
 | Frozen SD encoder, 112 pixels, TAESD decoder | 0.3038 | 105.07 | — |
 
 Training at higher resolution reduced the local CLIP distance but made the samples less recognisable to the classifier. The same trade-off appeared with a fresh seed. In a separate decoder comparison using identical generated codes, replacing TAESD with the full SD decoder worsened both local metrics.
