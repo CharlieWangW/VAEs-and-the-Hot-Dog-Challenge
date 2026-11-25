@@ -39,11 +39,11 @@ Filtering the chroma of the RGB correction raised the LabTS score by 1.3 points 
 
 Three continuations started from the selected checkpoint and used the same training budget (12k updates) and RGB correction strength (90%). All outputs were scored at 112 pixels.
 
-| Continuation | Local classifier ↑ | Local CLIP distance ↓ |
-|---|---:|---:|
-| TAESD encoder, 112 pixels | 0.3087 | 111.97 |
-| TAESD encoder, 160 pixels | 0.2828 | 88.86 |
-| Frozen SD encoder, 112 pixels, TAESD decoder | 0.3038 | 105.07 |
+| Continuation | Local classifier ↑ | Local CLIP distance ↓ | LabTS / 25 |
+|---|---:|---:|---:|
+| TAESD encoder, 112 pixels | 0.3087 | 111.97 | — |
+| TAESD encoder, 160 pixels (`cdff3faa766d`) | 0.2828 | 88.86 | 19.2 |
+| Frozen SD encoder, 112 pixels, TAESD decoder | 0.3038 | 105.07 | — |
 
 Training at higher resolution reduced the local CLIP distance but made the samples less recognisable to the classifier. The same trade-off appeared with a fresh seed. In a separate decoder comparison using identical generated codes, replacing TAESD with the full SD decoder worsened both local metrics.
 
