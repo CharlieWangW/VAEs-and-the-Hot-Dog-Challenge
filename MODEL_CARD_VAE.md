@@ -7,7 +7,7 @@ Two stride-2 convolutions (32 and 64 channels) reduce a 28×28 input to 7×7 fea
 | MNIST | 60,000 / 10,000 | 32 | 370,945 | 12 | 12.92 s | 276 MiB | 45.35 / 36.42 |
 | Hot dogs | 9,000 / 1,000 | 10 | 165,975 | 40 | 6.86 s | 182 MiB | 4674.88 / 48.74 |
 
-Timings cover epoch loops on a local NVIDIA RTX 4060. On the first 1,024 training images, 81.60% of MNIST intensities and 0.20% of resized RGB hot-dog intensities were exactly black or white. MNIST is thresholded at 128/255 and uses a Bernoulli likelihood with logits. RGB uses a Gaussian with fixed standard deviation 0.2 and a tanh mean in [−1,1]. Both losses sum over pixels and average over examples. Gaussian NLL omits its additive constant.
+Timings cover epoch loops on a local NVIDIA RTX 4060 (8GB VRAM). On the first 1,024 training images, 81.60% of MNIST intensities and 0.20% of resized RGB hot dog intensities were exactly black or white. MNIST is thresholded at 128/255 and uses a Bernoulli likelihood with logits. RGB uses a Gaussian with fixed standard deviation 0.2 and a tanh mean in [−1,1]. Both losses sum over pixels and average over examples. Gaussian NLL omits its additive constant.
 
 ![MNIST samples, reconstructions, original intensities and interpolation](figures/mnist_overview.png)
 
@@ -27,4 +27,9 @@ The Part 1 VAE (`0a95ee8b7143`) scored **0.0/25** on LabTS. The classifier rarel
 
 ![Official leaderboard row for the Part 1 VAE](figures/leaderboard.png)
 
-Both stages were trained from scratch using the course VAE skeleton, torchvision MNIST and the supplied hot-dog dataset loader.
+Both stages were trained from scratch using the given VAE skeleton, torchvision MNIST and the given hot dog dataset loader.
+
+## AI Declaration
+AI helped with rewording content for this model card. Provided suggestion on my evaluation and guidance for writing PyTorch. 
+
+All the suggestions provided by AI are researched, evaluated and validated by myself.
