@@ -26,7 +26,7 @@ The submitted generator uses the EMA checkpoint at 75k updates, reached in **24.
 
 The local metrics in both tables average two sampling seeds (381 and 9023) for each checkpoint. All 1,024 images from each seed count towards both metrics. The classifier metric penalises near-duplicates. To compare the generated and held-out images, the local evaluation computes Gaussian MMD² × 1,000 between their normalised CLIP ViT-B/32 embeddings. Both the classifier and CLIP were used only for evaluation.
 
-In both tables, a dash in the LabTS column marks a configuration used only for local checkpoint or encoder comparisons. Only selected configurations were packaged for LabTS.
+In both tables, a "-" in the LabTS column marks a configuration used only for local checkpoint or encoder comparisons. 
 
 | Configuration | Local classifier ↑ | Local CLIP distance ↓ | LabTS / 25 |
 |---|---:|---:|---:|
