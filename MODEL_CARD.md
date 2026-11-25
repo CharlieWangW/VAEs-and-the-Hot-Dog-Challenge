@@ -20,7 +20,7 @@ The following command reproduces the main training run.
 python train_layout.py --from-scratch --pose --time-sampling logit-normal --base 64 --bf16 --steps 90000 --run-name scratch_w64
 ```
 
-The submitted generator uses the EMA checkpoint at 75k updates, reached in **24.9 minutes** on a local RTX 4060. The full 90k run took **30.4 minutes**, with **313 MiB** peak PyTorch-allocated memory. The two refiner stages took 3.5 and 11.1 minutes. Training across all Part 2 experiments took approximately 5.06 GPU hours, excluding data preparation, sampling and evaluation. With per-channel INT8 quantisation of large tensors, the committed weights total 4,464,616 bytes. [Training and packaging commands](https://gitlab.doc.ic.ac.uk/lab2627_autumn/60038_VAEs_and_the_hot-dog_challenge_cw2923/-/blob/fec1e7dfc5bcade162266b3da9c4c3adc87c4d48/README.md#reproduce-the-coursework)
+The submitted generator uses the EMA checkpoint at 75k updates, reached in **24.9 minutes** on a local RTX 4060. The full 90k run took **30.4 minutes**, with **313 MiB** peak PyTorch-allocated memory. The two refiner stages took 3.5 and 11.1 minutes. Training across all Part 2 experiments took approximately 5.06 GPU hours, excluding data preparation, sampling and evaluation. With per-channel INT8 quantisation of large tensors, the committed weights total 4,464,616 bytes. 
 
 ## Results and limitations
 
