@@ -1,4 +1,4 @@
-"""Train a multi-resolution flow on higher-resolution frozen TAESD codes."""
+"""Train a multi-resolution flow on frozen TAESD codes from 224-pixel images."""
 import argparse
 import copy
 import csv

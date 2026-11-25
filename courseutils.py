@@ -1,4 +1,4 @@
-"""Load the pinned course utility package on Windows or Linux."""
+"""Load the course dataset and public hot-dog classifier on Windows or Linux."""
 import importlib.util
 import os
 from pathlib import Path

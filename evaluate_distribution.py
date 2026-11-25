@@ -1,4 +1,4 @@
-"""Local CLIP distribution check against the 1,000 held-out course images."""
+"""Compare generated and held-out images using Gaussian MMD on CLIP embeddings."""
 import argparse
 import csv
 from pathlib import Path
