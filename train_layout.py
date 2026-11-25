@@ -19,13 +19,23 @@ from tiny_autoencoder import Encoder
 from train import REV, cache_latents
 
 
-@torch.inference_mode()
-def pose_latents(resolution=112, reference=None):
-    cache = Path(f"_runs/pose-{REV}-{resolution}.pt")
-    if cache.exists():
-        return torch.load(cache, weights_only=True)
-    if resolution != 112 and reference is None:
-        reference = pose_latents()
+def pose_encoder(name):
+    if name == "sd-mse":
+        from diffusers import AutoencoderKL
+        from safetensors.torch import load_file
+
+        path = Path("_deps/sd-vae-ft-mse-31f26fd")
+        model = AutoencoderKL.from_config(json.loads((path / "config.json").read_text()))
+        state = load_file(str(path / "diffusion_pytorch_model.safetensors"))
+        model._convert_deprecated_attention_blocks(state)
+        model.load_state_dict(state)
+        model.eval().cuda().half()
+
+        def encode(images):
+            posterior = model.encode((2 * images - 1).half()).latent_dist
+            return posterior.mode() * model.config.scaling_factor
+
+        return encode
     weights = Path("_deps/taesd/taesd_encoder.pth")
     if not weights.exists():
         weights.parent.mkdir(parents=True, exist_ok=True)
@@ -33,6 +43,18 @@ def pose_latents(resolution=112, reference=None):
                                        str(weights), hash_prefix="15bc6128f0ac51c673d3427216082ebfa62402ffc89763af74edfe259b32d49d")
     encoder = Encoder().cuda().eval()
     encoder.load_state_dict(torch.load(weights, weights_only=True))
+    return encoder
+
+
+@torch.inference_mode()
+def pose_latents(resolution=112, reference=None, encoder_name="taesd"):
+    revision = REV if encoder_name == "taesd" else "sd-mse-31f26fde"
+    cache = Path(f"_runs/pose-{revision}-{resolution}.pt")
+    if cache.exists():
+        return torch.load(cache, weights_only=True)
+    if resolution != 112 and reference is None:
+        reference = pose_latents()
+    encoder = pose_encoder(encoder_name)
     data = {}
     transform = transforms.Compose([transforms.Resize((resolution, resolution)), transforms.ToTensor()])
     for split in ("train","test"):
@@ -112,6 +134,7 @@ def main():
     p.add_argument("--bf16", action="store_true", help="Use bfloat16 autocast during training")
     p.add_argument("--resolution", type=int, choices=(112, 160),
                    help="Image resolution for pose-conditioned training (defaults to the checkpoint resolution)")
+    p.add_argument("--encoder", choices=("taesd", "sd-mse"), help="Frozen encoder for pose-conditioned training")
     p.add_argument("--base", type=int, help="Channel width for from-scratch training (default: 48)")
     p.add_argument("--time-scale", type=int, help="Multiplier for the sinusoidal time embedding (default: 1)")
     p.add_argument("--classes", type=int, default=32)
@@ -151,6 +174,9 @@ def main():
         del reference
     else:
         ck = torch.load(args.init, weights_only=True, map_location="cpu")
+    encoder_name = args.encoder or ck.get("encoder_name", "taesd")
+    if encoder_name != "taesd" and not args.pose:
+        p.error("SD encoding requires pose preprocessing")
     resolution = args.resolution or 8 * ck.get("latent_side", 14)
     if resolution != 112 and (not args.pose or args.spatial):
         p.error("Higher resolutions require pose-conditioned class-only training")
@@ -175,6 +201,8 @@ def main():
         tag += "_spatial"
     if resolution != 112:
         tag += f"_r{resolution}"
+    if encoder_name != "taesd":
+        tag += "_sd_mse"
     tag = args.run_name or tag
     data = pose_latents() if args.pose else cache_latents()
     mean, std = ck["mean"].cuda(), ck["std"].cuda()
@@ -189,9 +217,9 @@ def main():
         or (args.pose and not torch.equal(pose_counts, ck["pose_counts"]))
     ):
         raise ValueError("Recomputed layout counts differ from the initial checkpoint")
-    if resolution != 112:
-        high_res = pose_latents(resolution, reference=data)
-        train, test = [(high_res[k].cuda().float() - mean) / std for k in ("train", "test")]
+    if resolution != 112 or encoder_name != "taesd":
+        codes = pose_latents(resolution, reference=data, encoder_name=encoder_name)
+        train, test = [(codes[k].cuda().float() - mean) / std for k in ("train", "test")]
     model = UNet(base=ck["base"], td=ck["td"], global_context=True, classes=args.classes,
                  spatial=args.spatial, time_scale=time_scale).cuda()
     if not args.from_scratch:
@@ -219,6 +247,8 @@ def main():
     settings = [args.pose, args.classes, args.time_sampling, args.bf16]
     if args.resume:
         state = torch.load(args.resume, map_location="cpu", weights_only=True)
+        if state.get("encoder_name", "taesd") != encoder_name:
+            p.error("Resume with the same encoder")
         if state.get("resolution", 112) != resolution:
             p.error("Resume with the same training resolution")
         if state.get("time_scale", 1) != time_scale:
@@ -263,7 +293,7 @@ def main():
                 w.writeheader()
                 w.writerows(rows)
             out = {k: ck[k] for k in ("base", "td", "global_context", "mean", "std")}
-            out.update(step=step, latent_side=resolution // 8, time_scale=time_scale, layout_probabilities=probabilities, guidance=1., churn=3.,
+            out.update(step=step, encoder_name=encoder_name, latent_side=resolution // 8, time_scale=time_scale, layout_probabilities=probabilities, guidance=1., churn=3.,
                        model={k: v.cpu().half() for k, v in ema.state_dict().items()})
             if args.pose:
                 out["pose_counts"] = pose_counts
@@ -276,14 +306,14 @@ def main():
             if args.from_scratch and (step % 5000 == 0 or step == args.steps):
                 state = dict(step=step, seconds=elapsed, rows=rows, model=model.state_dict(),
                              ema=ema.state_dict(), optimizer=opt.state_dict(), rng=rng.get_state(),
-                             settings=settings, probabilities=probabilities, time_scale=time_scale, resolution=resolution)
+                             settings=settings, probabilities=probabilities, time_scale=time_scale, resolution=resolution, encoder_name=encoder_name)
                 if args.pose:
                     state["pose_counts"] = pose_counts
                 resume = Path(f"_runs/{tag}_resume.pt")
                 torch.save(state, resume.with_suffix(".tmp"))
                 resume.with_suffix(".tmp").replace(resume)
     info = dict(seed=112, steps=args.steps, time_sampling=args.time_sampling, time_scale=time_scale, finetune=args.finetune,
-                from_scratch=args.from_scratch, bf16=args.bf16, base=ck["base"], resolution=resolution,
+                from_scratch=args.from_scratch, bf16=args.bf16, base=ck["base"], resolution=resolution, encoder_name=encoder_name,
                 cluster_sizes=sizes.tolist(), seconds=elapsed,
                 gpu=torch.cuda.get_device_name(), peak_mib=torch.cuda.max_memory_allocated() / 2**20)
     Path(f"experiments/{tag}.json").write_text(json.dumps(info, indent=2))

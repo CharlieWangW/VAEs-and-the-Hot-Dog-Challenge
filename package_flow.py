@@ -56,6 +56,8 @@ def main():
         states = [ck["model"]]
         for path in args.average_with:
             other = torch.load(path, weights_only=True, map_location="cpu")
+            if other.get("encoder_name", "taesd") != ck.get("encoder_name", "taesd"):
+                p.error("Cannot average checkpoints trained with different encoders")
             if other.get("latent_side", 14) != ck.get("latent_side", 14):
                 p.error("Cannot average checkpoints trained at different resolutions")
             if other.get("time_scale", 1) != ck.get("time_scale", 1):
