@@ -1,6 +1,6 @@
 # Part 2 — Hot-dog generation
 
-The default generator uses the 64-channel rectified flow from `50300bb0`, which scored **19.3/25** on LabTS.
+The default generator uses the 64-channel rectified flow from `50300bb0`, which scored **19.3/25** on LabTS. Rectified flow suited the single-GPU experiments because each training target can be computed directly from a cached image latent and a fresh Gaussian noise sample.
 
 ## Data and method
 
@@ -14,11 +14,17 @@ The RGB refiner first learned from paired training images and TAESD reconstructi
 
 For each sample, the generator draws fresh Gaussian noise and chooses a layout according to its frequency in the training set. It integrates the velocity field from noise to data in 32 Heun steps, with layout guidance 0.25, early model guidance 0.5 for `0.2 < t < 0.8`, and churn 4 for `0.05 < t < 0.85`. After decoding, the sampler restores an orientation drawn from the layout's observed pose frequencies. A 3×3 binomial filter smooths the chroma of the refiner's RGB correction before the sampler applies 90% of that correction.
 
-On a local RTX 4060, the main run reached the selected 75k EMA in **24.9 minutes** and finished 90k updates in **30.4 minutes**, with **313 MiB** peak PyTorch-allocated memory. The two refiner stages took 3.5 and 11.1 minutes. Training across all Part 2 experiments took approximately 5.06 GPU hours, excluding data preparation, sampling and evaluation. With per-channel INT8 quantisation of large tensors, the committed weights total 4,464,616 bytes. [Training and packaging commands](https://gitlab.doc.ic.ac.uk/lab2627_autumn/60038_VAEs_and_the_hot-dog_challenge_cw2923/-/blob/fec1e7dfc5bcade162266b3da9c4c3adc87c4d48/README.md#reproduce-the-coursework)
+The following command reproduces the main training run.
+
+```bash
+python train_layout.py --from-scratch --pose --time-sampling logit-normal --base 64 --bf16 --steps 90000 --run-name scratch_w64
+```
+
+The submitted generator uses the EMA checkpoint at 75k updates, reached in **24.9 minutes** on a local RTX 4060. The full 90k run took **30.4 minutes**, with **313 MiB** peak PyTorch-allocated memory. The two refiner stages took 3.5 and 11.1 minutes. Training across all Part 2 experiments took approximately 5.06 GPU hours, excluding data preparation, sampling and evaluation. With per-channel INT8 quantisation of large tensors, the committed weights total 4,464,616 bytes. [Training and packaging commands](https://gitlab.doc.ic.ac.uk/lab2627_autumn/60038_VAEs_and_the_hot-dog_challenge_cw2923/-/blob/fec1e7dfc5bcade162266b3da9c4c3adc87c4d48/README.md#reproduce-the-coursework)
 
 ## Results and limitations
 
-Each local result averages two runs (seeds 381 and 9023), with all 1,024 images per run included in evaluation. The classifier metric penalises near-duplicates. To compare the generated and held-out images, the local evaluation computes Gaussian MMD² × 1,000 between their normalised CLIP ViT-B/32 embeddings. Both the classifier and CLIP were used only for evaluation.
+The local metrics in both tables average two sampling seeds (381 and 9023) for each checkpoint. All 1,024 images from each seed count towards both metrics. The classifier metric penalises near-duplicates. To compare the generated and held-out images, the local evaluation computes Gaussian MMD² × 1,000 between their normalised CLIP ViT-B/32 embeddings. Both the classifier and CLIP were used only for evaluation.
 
 | Configuration | Local classifier ↑ | Local CLIP distance ↓ | LabTS / 25 |
 |---|---:|---:|---:|
@@ -29,7 +35,7 @@ Each local result averages two runs (seeds 381 and 9023), with all 1,024 images 
 | Width 64, 90k | 0.3023 | 112.44 | — |
 | Width 64, 75k, time embedding scaled by 100 | 0.3100 | 111.02 | 19.0 |
 
-Filtering the colour correction produced the largest official gain in this comparison (+1.3 points). Training past the selected checkpoint reduced the classifier score. Scaling the time embedding (`797cdb5`) improved local CLIP distance, yet the LabTS score fell.
+Filtering the chroma of the RGB correction raised the LabTS score by 1.3 points with network width and training steps held fixed. The best run used both a wider network and an earlier checkpoint, so the official scores cannot separate their contributions. Scaling the time embedding (`797cdb5`) reduced local CLIP distance, yet the LabTS score fell.
 
 Three continuations started from the selected checkpoint and used the same training budget (12k updates) and RGB correction strength (90%). All outputs were scored at 112 pixels.
 
