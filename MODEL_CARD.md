@@ -14,17 +14,11 @@ The RGB refiner first learned from paired training images and TAESD reconstructi
 
 For each sample, the generator draws fresh Gaussian noise and chooses a layout according to its frequency in the training set. It integrates the velocity field from noise to data in 32 Heun steps, with layout guidance 0.25, early model guidance 0.5 for `0.2 < t < 0.8`, and churn 4 for `0.05 < t < 0.85`. After decoding, the sampler restores an orientation drawn from the layout's observed pose frequencies. A 3×3 binomial filter smooths the chroma of the refiner's RGB correction before the sampler applies 90% of that correction.
 
-The following command reproduces the main training run.
-
-```bash
-python train_layout.py --from-scratch --pose --time-sampling logit-normal --base 64 --bf16 --steps 90000 --run-name scratch_w64
-```
-
 The submitted generator uses the EMA checkpoint at 75k updates, reached in **24.9 minutes** on a local RTX 4060. The full 90k run took **30.4 minutes**, with **313 MiB** peak PyTorch-allocated memory. The two refiner stages took 3.5 and 11.1 minutes. Training across all Part 2 experiments took approximately 5.06 GPU hours, excluding data preparation, sampling and evaluation. With per-channel INT8 quantisation of large tensors, the committed weights total 4,464,616 bytes. 
 
 ## Results and limitations
 
-The local metrics in both tables average two sampling seeds (381 and 9023) for each checkpoint. All 1,024 images from each seed count towards both metrics. The classifier metric penalises near-duplicates. To compare the generated and held-out images, the local evaluation computes Gaussian MMD² × 1,000 between their normalised CLIP ViT-B/32 embeddings. Both the classifier and CLIP were used only for evaluation.
+The local metrics in both tables average two sampling seeds (381 and 9023) for each checkpoint. All 1,024 images from each seed count towards both metrics. The classifier metric penalises near duplicates. To compare the generated and held-out images, the local evaluation computes Gaussian MMD² × 1,000 between their normalised CLIP ViT-B/32 embeddings. Both the classifier and CLIP were used only for evaluation.
 
 In both tables, a "-" in the LabTS column marks a configuration used only for local checkpoint or encoder comparisons. 
 
@@ -47,17 +41,17 @@ Three continuations started from the selected checkpoint and used the same train
 | TAESD encoder, 160 pixels | 0.2828 | 88.86 | 19.2 |
 | Frozen SD encoder, 112 pixels, TAESD decoder | 0.3038 | 105.07 | — |
 
-Training at higher resolution reduced the local CLIP distance but made the samples less recognisable to the classifier. The same trade-off appeared with a fresh seed. In a separate decoder comparison using identical generated codes, replacing TAESD with the full SD decoder worsened both local metrics.
+Training at higher resolution reduced the local CLIP distance but made the samples less recognisable to the classifier. The same trade off appeared with a fresh seed. In a separate decoder comparison using identical generated codes, replacing TAESD with the full SD decoder worsened both local metrics.
 
 ![First 16 consecutive samples from the selected model, seed 381](figures/wide_pose.png)
 
-The top-right image shows two sausages without a bun. In the second image of the third row, a regular coloured pattern runs across the sausages where individual toppings would be expected.
+The top right image shows two sausages without a bun. In the second image of the third row, a regular coloured pattern runs across the sausages where individual toppings would be expected.
 
 ## Sources & AI Declaration
 
  The frozen encoder and decoder use the MIT-licensed TAESD architecture and weights. The encoder comparison used Stability AI's frozen SD VAE. [TAESD revision](https://github.com/madebyollin/taesd/tree/fdbae2df989db95761f482efb8977e1182fb68d2) · [SD VAE weights](https://huggingface.co/stabilityai/sd-vae-ft-mse/tree/31f26fdeee1355a5c34592e401dd41e45d25a493)
 
-Early model guidance adapts Autoguidance with a limited guidance interval. Local evaluation uses pretrained CLIP ViT-B/32. [Autoguidance](https://arxiv.org/abs/2406.02507) · [Limited guidance interval](https://arxiv.org/abs/2404.07724) · [CLIP](https://github.com/openai/CLIP)
+Early model guidance adapts Autoguidance with a limited guidance interval. Local evaluation uses pretrained CLIP ViT-B/32. [CLIP](https://github.com/openai/CLIP)
 
 AI helped with rewording content and improving structure for this model card. It also helped with researching potential experiments choice. Provided suggestion on my evaluation and guidance for PyTorch. 
 
