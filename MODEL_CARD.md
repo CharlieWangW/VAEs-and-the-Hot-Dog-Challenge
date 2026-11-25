@@ -1,14 +1,14 @@
 # Part 2 — Hot-dog generation
 
-The default generator uses the 64-channel rectified flow from `50300bb0`, which scored **19.3/25** on LabTS. Rectified flow suited the single-GPU experiments because each training target can be computed directly from a cached image latent and a fresh Gaussian noise sample.
+The default generator uses the 64-channel rectified flow from `50300bb0`, which scored **19.3/25** on LabTS. I chose rectified flow because of its simple training objective. With cached latents, I can construct the model input and velocity target directly by sampling Gaussian noise and a timestep.
 
 ## Data and method
 
-The course dataset contains 9,000 synthetic hot-dog images for training and 1,000 held out for evaluation. Preprocessing resizes each RGB image to 112×112 with bilinear interpolation and scales the intensities to [0, 1]. Image gradients in warm-coloured regions determine whether to transpose or reflect the image before encoding. Frozen TAESD maps each image to a 4×14×14 latent. Caching these latents avoids running the encoder at every training step, and the compact decoder keeps the submitted weights small. Each latent channel is standardised using its training-set mean and standard deviation. K-means groups pooled latent means and standard deviations into 32 layout classes using the training split.
+The course dataset contains 9,000 synthetic hot-dog images for training and 1,000 held out for evaluation. Preprocessing resizes each RGB image to 112×112 with bilinear interpolation and scales the intensities to [0, 1]. Image gradients in warm-coloured regions determine whether to transpose or reflect the image before encoding. Frozen TAESD maps each image to a 4×14×14 latent. I cached the latents before training to avoid repeated encoding. TAESD was also chosen for its small decoder size. Each latent channel is standardised using its training set mean and standard deviation. K-means groups pooled latent means and standard deviations into 32 layout classes using the training split.
 
 A randomly initialised 64-channel residual network predicts velocity, with 4-head attention over the 196 latent positions. For a data latent `x`, Gaussian noise `e` and time `t = sigmoid(1.3 × N(0, 1))`, the input is `(1 − t)x + te` and the MSE target is `e − x`. Layout labels are dropped for 15% of training examples. Training used seed 112, batch size 64, AdamW with constant learning rates of 0.0002 for the network and 0.003 for the layout embedding, BF16 autocast and an FP32 exponential moving average (EMA).
 
-The RGB refiner first learned from paired training images and TAESD reconstructions for 5,000 updates. For the next 10,000 updates, each batch contained 24 such pairs and 16 unpaired samples from an earlier 32-channel generator. Pixel and gradient losses compare the paired reconstructions with their targets. A patch discriminator supplies a texture signal, while a pooled reconstruction loss limits changes to the coarse structure of the unpaired images.
+The RGB refiner first learned from paired training images and TAESD reconstructions for 5,000 updates. For the next 10,000 updates, each batch contained 24 such pairs and 16 unpaired samples from an earlier 32-channel generator. Pixel and gradient losses compare the paired reconstructions with their targets. I used a patch discriminator to improve local textures and a pooled reconstruction loss to prevent the refiner from changing the overall structure of the unpaired images.
 
 ## Sampling and compute
 
@@ -31,7 +31,9 @@ In both tables, a "-" in the LabTS column marks a configuration used only for lo
 | Width 64, 90k | 0.3023 | 112.44 | — |
 | Width 64, 75k, time embedding scaled by 100 | 0.3100 | 111.02 | 19.0 |
 
-Filtering the chroma of the RGB correction raised the LabTS score by 1.3 points with network width and training steps held fixed. The best run used both a wider network and an earlier checkpoint, so the official scores cannot separate their contributions. Scaling the time embedding (`797cdb5`) reduced local CLIP distance, yet the LabTS score fell.
+I noticed that the original RGB refiner introduced unwanted colour variations into some samples. To reduce these artefacts without removing fine texture details, I applied a binomial filter only to the chroma correction. This raised the LabTS score from 17.7 to 19.0 with network width and training steps held fixed.
+
+Increasing the network width to 64 and selecting the 75k checkpoint gave my highest LabTS score of 19.3. However, I did not test these two changes independently on LabTS. Scaling the time embedding by 100 reduced the local CLIP distance, but the LabTS score fell to 19.0.
 
 Three continuations started from the selected checkpoint and used the same training budget (12k updates) and RGB correction strength (90%). All outputs were scored at 112 pixels.
 
@@ -41,7 +43,7 @@ Three continuations started from the selected checkpoint and used the same train
 | TAESD encoder, 160 pixels | 0.2828 | 88.86 | 19.2 |
 | Frozen SD encoder, 112 pixels, TAESD decoder | 0.3038 | 105.07 | — |
 
-Training at higher resolution reduced the local CLIP distance but made the samples less recognisable to the classifier. The same trade off appeared with a fresh seed. In a separate decoder comparison using identical generated codes, replacing TAESD with the full SD decoder worsened both local metrics.
+Compared with the 112-pixel continuation, training at 160 pixels reduced the local CLIP distance from 111.97 to 88.86, but the classifier score dropped from 0.3087 to 0.2828. I observed a similar trade off with another sampling seed.In a separate decoder comparison using identical generated codes, replacing TAESD with the full SD decoder worsened both local metrics.
 
 ![First 16 consecutive samples from the selected model, seed 381](figures/wide_pose.png)
 
